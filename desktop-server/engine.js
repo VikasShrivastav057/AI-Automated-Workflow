@@ -149,6 +149,15 @@ async function executeNode(node, ctx, lastOutput, opts) {
       return { isSuccess: true, inputPreview: node.type, outputPreview: payload, fields: { body: payload, output: payload } };
     }
 
+    case "GMAIL_SEARCH": {
+      // Workflows receive counts only; personal email text is not persisted or forwarded.
+      try{
+        const messages=await require("./adapters/mail-bridge").search(db,userId,interpolate(cfg.query||"",ctx,lastOutput),Math.min(10,Math.max(1,Number(cfg.limit)||10)));
+        const output=JSON.stringify({matchCount:messages.length,limit:Math.min(10,Math.max(1,Number(cfg.limit)||10))});
+        return {isSuccess:true,inputPreview:"Gmail inbox filter",outputPreview:output,fields:{output,body:output,count:String(messages.length)},executionMode:"LIVE"};
+      }catch{return {isSuccess:false,inputPreview:"Gmail inbox filter",outputPreview:"",error:"Gmail search could not be completed.",executionMode:"LIVE"};}
+    }
+
     case "TRANSFORM_JSON": {
       const out = interpolate(cfg.template || lastOutput, ctx, lastOutput);
       return { isSuccess: true, inputPreview: String(lastOutput).slice(0, 300), outputPreview: out, fields: { output: out, body: out } };

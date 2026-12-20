@@ -1,8 +1,10 @@
 "use strict";
 const crypto=require("node:crypto");
+const validUrl=url=>/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url);
 function settings(env=process.env){
   const url=env.GMAIL_BRIDGE_URL||"",secret=env.GMAIL_BRIDGE_SECRET||"",owner=(env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase();
-  return {url,secret,owner,configured:/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)&&/^[a-f0-9]{64}$/i.test(secret)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(owner)};
+  const v2Url=env.GMAIL_BRIDGE_V2_URL||"";
+  return {url,v2Url,secret,owner,expanded:validUrl(v2Url),configured:/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)&&/^[a-f0-9]{64}$/i.test(secret)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(owner)};
 }
 async function ownerAllowed(db,userId,env=process.env){
   const c=settings(env);
@@ -14,7 +16,8 @@ const configKey=id=>"gmail_bridge_enabled:"+id;
 async function status(db,userId,env=process.env){
   const configured=await ownerAllowed(db,userId,env);
   const row=configured?await db.prepare("SELECT value_json FROM app_config WHERE key=?").get(configKey(userId)):null;
-  return {configured,connected:configured&&row?.value_json==="true",method:"apps-script",recipientRestricted:true};
+  const connected=configured&&row?.value_json==="true";
+  return {configured,connected,method:"apps-script",recipientRestricted:true,inboxAvailable:connected&&settings(env).expanded,manualExternalSend:connected&&settings(env).expanded};
 }
 async function request(c,message,fetchImpl=fetch){
   const nonce=crypto.randomBytes(16).toString("hex");
@@ -50,4 +53,43 @@ async function send(db,userId,message,env=process.env,fetchImpl=fetch){
     return {ok:true,executionMode:"LIVE",statusCode:200,output:"Google MailApp accepted delivery (reference "+nonce+")",messageId:nonce,receiptType:"bridge-reference",error:""};
   }catch{return {ok:false,executionMode:"LIVE",statusCode:0,error:"Mail bridge request failed; check delivery before retrying."};}
 }
-module.exports={settings,status,connect,disconnect,send};
+async function expandedSettings(db,userId,env){
+  const c=settings(env),s=await status(db,userId,env);
+  if(!s.connected||!c.expanded)throw new Error("Expanded Gmail integration is not activated.");
+  return {...c,url:c.v2Url};
+}
+async function search(db,userId,query,limit=10,env=process.env,fetchImpl=fetch){
+  const c=await expandedSettings(db,userId,env);
+  if(typeof query!=="string"||query.length>200||!Number.isInteger(limit)||limit<1||limit>10)throw new Error("Invalid Gmail search.");
+  const {j}=await request(c,{action:"search",query,limit},fetchImpl);
+  if(j.ok!==true||!Array.isArray(j.messages)||j.messages.length>limit)throw new Error("Gmail search failed.");
+  return j.messages.map(m=>({id:String(m.id||"").slice(0,100),from:String(m.from||"").slice(0,320),subject:String(m.subject||"").slice(0,300),date:String(m.date||"").slice(0,100),snippet:String(m.snippet||"").slice(0,400)}));
+}
+function messageOf(input){
+  const to=String(input.to||"").trim().toLowerCase(),subject=String(input.subject||""),body=String(input.body||"");
+  if(!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(to)||!subject.trim()||subject.length>200||/[\r\n]/.test(subject)||!body.trim()||body.length>10000)throw new Error("Enter one valid recipient, a subject, and message body.");
+  return {to,subject,body};
+}
+const approvalDigest=m=>crypto.createHash("sha256").update(JSON.stringify(m)).digest("hex");
+async function preview(db,userId,input,env=process.env){
+  await expandedSettings(db,userId,env);
+  const message=messageOf(input), token=crypto.randomBytes(32).toString("hex");
+  const key="gmail_approval:"+userId+":"+crypto.createHash("sha256").update(token).digest("hex");
+  // Do not retain email contents; only a digest and expiration.
+  await db.prepare("DELETE FROM app_config WHERE key LIKE ? AND updated_at < ?").run("gmail_approval:"+userId+":%",Date.now()-300000);
+  await db.prepare("INSERT INTO app_config(key,value_json,updated_at) VALUES(?,?,?)").run(key,JSON.stringify(approvalDigest(message)),Date.now());
+  return {message,token,expiresInSeconds:300};
+}
+async function approvedSend(db,userId,input,env=process.env,fetchImpl=fetch){
+  const c=await expandedSettings(db,userId,env),message=messageOf(input);
+  if(input.confirm!==true||! /^[a-f0-9]{64}$/.test(input.token||""))throw new Error("Explicit message approval is required.");
+  const key="gmail_approval:"+userId+":"+crypto.createHash("sha256").update(input.token).digest("hex");
+  const claimed=await db.prepare("DELETE FROM app_config WHERE key=? AND value_json=? AND updated_at>=? RETURNING key").get(key,JSON.stringify(approvalDigest(message)),Date.now()-300000);
+  if(!claimed)throw new Error("Approval expired, already used, or message changed.");
+  try{
+    const {j,nonce}=await request(c,{action:"send-approved",...message},fetchImpl);
+    if(j.ok!==true||j.deliveryRef!==nonce)return {ok:false,error:"Delivery not confirmed. Check Gmail before retrying."};
+    return {ok:true,deliveryRef:nonce};
+  }catch{return {ok:false,error:"Delivery not confirmed. Check Gmail before retrying."};}
+}
+module.exports={settings,status,connect,disconnect,send,search,preview,approvedSend};

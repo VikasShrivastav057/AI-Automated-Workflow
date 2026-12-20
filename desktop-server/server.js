@@ -385,6 +385,20 @@ function createAiflowServer(opts = {}) {
         const result=await require("./adapters/gmail").send(db,user.id,{to:user.email,subject:"AIFlow connection test",body:"AIFlow Gmail integration test. No action is required."});
         return sendJson(res,result.ok?200:503,result,corsOrigin);
       }
+      if (["/api/integrations/gmail/search","/api/integrations/gmail/preview","/api/integrations/gmail/send-approved"].includes(pathname) && req.method === "POST") {
+        const user=await requireAuth(req,res,corsOrigin); if(!user)return;
+        const bridge=require("./adapters/mail-bridge");
+        const body=await readJsonBody(req);
+        try{
+          if(pathname.endsWith("/search")){
+            const messages=await bridge.search(db,user.id,body.query??"",body.limit??10);
+            return sendJson(res,200,{messages},corsOrigin);
+          }
+          if(pathname.endsWith("/preview"))return sendJson(res,200,await bridge.preview(db,user.id,body),corsOrigin);
+          const result=await bridge.approvedSend(db,user.id,body);
+          return sendJson(res,result.ok?200:502,result,corsOrigin);
+        }catch{return sendJson(res,400,{error:"Gmail request failed. Check connection, input and approval; do not retry an unconfirmed send until you check Gmail."},corsOrigin);}
+      }
       if (pathname === "/api/integrations/gmail/disconnect" && req.method === "POST") {
         const user=await requireAuth(req,res,corsOrigin); if (!user) return;
         await require("./adapters/mail-bridge").disconnect(db,user.id);
@@ -1151,6 +1165,11 @@ async function cloudHandler(req, res) {
                 id:process.env.AIFLOW_CLOUD_EMAIL_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,gmailOnly:true,
               });
             } catch { console.warn("AIFlow production mail smoke test could not complete."); }
+          }
+          if (process.env.AIFLOW_CLOUD_GMAIL_READ_SMOKE_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
+            try {
+              await require("./cloud-smoke").runCloudSmokeTest(app,{id:process.env.AIFLOW_CLOUD_GMAIL_READ_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,gmailReadOnly:true});
+            } catch {console.warn("AIFlow Gmail read smoke test could not complete.");}
           }
           return app;
         })

@@ -2,7 +2,7 @@
 
 // Operator-only one-time verification. No network endpoint, external service
 // calls, or credential output. Uses the same server route handlers and cloud DB.
-async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false }) {
+async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false }) {
   if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
   const marker = "cloud_smoke_test:" + id;
   const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
@@ -28,7 +28,21 @@ async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = 
     const login = await call("POST","/api/auth/login",{email,password});
     expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
     token=login.json.token;
-    if (gmailOnly) {
+    if (gmailReadOnly) {
+      expect("mailOwnerMatched",email.trim().toLowerCase()===(process.env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase());
+      const search=await call("POST","/api/integrations/gmail/search",{query:'subject:"AIFlow connection test"',limit:5});
+      results.inboxHttpStatus=search.status;
+      expect("priorEmailFound",search.status===200 && search.json.messages?.some(m=>m.subject==="AIFlow connection test"));
+      const p=await call("POST","/api/integrations/gmail/preview",{to:email,subject:"Preview only",body:"No email is sent."});
+      expect("previewCreated",p.status===200&&!!p.json.token);
+      const denied=await call("POST","/api/integrations/gmail/send-approved",{...p.json.message,token:p.json.token,confirm:false});
+      expect("unapprovedSendRejected",denied.status===400);
+      const wf=await call("POST","/api/workflows",{name:"QA — Gmail inbox count",requiresApproval:true,nodes:[{id:"t",type:"MANUAL_TRIGGER",label:"Manual trigger",config:{}},{id:"mail",type:"GMAIL_SEARCH",label:"Count verified test email",config:{query:'subject:"AIFlow connection test"',limit:5}}],edges:[{id:"e",fromNodeId:"t",toNodeId:"mail"}]});
+      expect("gmailWorkflowCreated",wf.status===201 && !!wf.json.workflow?.id);
+      const run=await call("POST","/api/workflows/"+wf.json.workflow.id+"/run",{});
+      expect("gmailWorkflowRan",run.status===200&&run.json.status==="SUCCESS"&&run.json.logs?.some(x=>x.nodeId==="mail"&&x.status==="SUCCESS"));
+      passed=true;
+    } else if (gmailOnly) {
       // Only the authorized owner can receive the fixed single test message.
       expect("mailOwnerMatched",email.trim().toLowerCase() === (process.env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase());
       const status=await call("GET","/api/integrations/gmail");
