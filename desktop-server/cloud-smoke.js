@@ -2,7 +2,7 @@
 
 // Operator-only one-time verification. No network endpoint, external service
 // calls, or credential output. Uses the same server route handlers and cloud DB.
-async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false }) {
+async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false }) {
   if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
   const marker = "cloud_smoke_test:" + id;
   const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
@@ -28,7 +28,19 @@ async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = 
     const login = await call("POST","/api/auth/login",{email,password});
     expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
     token=login.json.token;
-    if (integrationsOnly) {
+    if (gmailOnly) {
+      // Only the authorized owner can receive the fixed single test message.
+      expect("mailOwnerMatched",email.trim().toLowerCase() === (process.env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase());
+      const status=await call("GET","/api/integrations/gmail");
+      expect("bridgeConfigured",status.status===200 && status.json.configured===true && status.json.method==="apps-script");
+      const connect=await call("POST","/api/integrations/gmail/connect",{});
+      results.bridgeConnectHttpStatus=connect.status;
+      expect("bridgeConnected",connect.status===200 && connect.json.connected===true);
+      const test=await call("POST","/api/integrations/gmail/test",{confirm:true});
+      results.mailHttpStatus=test.status;
+      expect("mailAccepted",test.status===200 && test.json.ok===true && test.json.receiptType==="bridge-reference");
+      passed=true;
+    } else if (integrationsOnly) {
       const groq=await call("POST","/api/ai/groq/generate",{prompt:"Reply only with OK.",maxTokens:128});
       results.groqLive = groq.status===200 && groq.json.ok===true && groq.json.executionMode==="LIVE" && typeof groq.json.text==="string" && groq.json.text.length>0;
       results.groqHttpStatus=groq.status;

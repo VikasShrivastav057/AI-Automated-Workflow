@@ -1145,6 +1145,13 @@ async function cloudHandler(req, res) {
               });
             } catch { console.warn("AIFlow production integration smoke test could not complete."); }
           }
+          if (process.env.AIFLOW_CLOUD_EMAIL_SMOKE_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
+            try {
+              await require("./cloud-smoke").runCloudSmokeTest(app,{
+                id:process.env.AIFLOW_CLOUD_EMAIL_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,gmailOnly:true,
+              });
+            } catch { console.warn("AIFlow production mail smoke test could not complete."); }
+          }
           return app;
         })
         .catch((error) => { cloudAppPromise = null; throw error; });
