@@ -135,7 +135,7 @@ const INTEGRATION_STATUS_NOTES = {
 
 async function executeNode(node, ctx, lastOutput, opts) {
   const cfg = node.config || {};
-  const { db, userId, allowLocalMock, mockEndpoints = {}, groqOpts = {}, depth, triggerPayload, isCancelled, activeControllers, executionId } = opts;
+  const { db, userId, allowLocalMock, mockEndpoints = {}, groqOpts = {}, depth, triggerPayload, isCancelled, activeControllers, executionId, workflowId } = opts;
 
   switch (node.type) {
     case "MANUAL_TRIGGER":
@@ -185,6 +185,14 @@ async function executeNode(node, ctx, lastOutput, opts) {
 
     case "FAIL_TEST":
       return { isSuccess: false, inputPreview: cfg.reason || "Intentional failure", outputPreview: "", error: cfg.reason || "Simulated branch failure" };
+
+    case "BROWSER_TASK": {
+      try{
+        if(depth>0)throw Error("Browser tasks must be run directly, not as sub-workflows.");
+        const job=await require("./browser-jobs").queueJob(db,{userId,workflowId,nodeId:node.id,executionId,config:cfg});
+        return {isSuccess:true,browserPending:true,executionMode:"BROWSER_WORKER",inputPreview:"Browser task",outputPreview:"Queued for your paired browser: "+job.id,fields:{output:job.id}};
+      }catch(e){return {isSuccess:false,inputPreview:"Browser task",outputPreview:"",error:String(e.message||"Unable to queue browser task.")};}
+    }
 
     case "WEB_PAGE_EXTRACT":
     case "AUTH_API_REQUEST": {
@@ -427,6 +435,8 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   const nodes = JSON.parse(workflow.nodes_json || "[]");
   const edges = JSON.parse(workflow.edges_json || "[]");
   const ordered = topologicalSort(nodes, edges);
+  const browsers=nodes.filter(n=>n.type==="BROWSER_TASK");
+  const browserInvalid=browsers.length&&(browsers.length!==1||workflow.trigger_type!=="MANUAL"||depth>0||edges.some(e=>e.fromNodeId===browsers[0].id)||nodes.some(n=>["APPROVAL_GATE","SUB_WORKFLOW","GMAIL_SEND","TELEGRAM_NOTIFY","SLACK_POST","DISCORD_POST"].includes(n.type)));
 
   const executionId = existingExecutionId || `exec_${Date.now()}_${generateToken(6)}`;
   const now = Date.now();
@@ -441,8 +451,8 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   activeControllers.set(executionId, new Set());
   const startMs = Date.now();
 
-  if (!ordered) {
-    const err = "Cannot execute workflow: graph contains a cycle.";
+  if (!ordered || browserInvalid) {
+    const err = browserInvalid ? "Browser tasks require one terminal browser node and a manual workflow without other approval/send/sub-workflow nodes." : "Cannot execute workflow: graph contains a cycle.";
     (await db.prepare("UPDATE executions SET status = 'FAILED', error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
       .run(err, Date.now(), Date.now(), executionId));
     activeControllers.delete(executionId);
@@ -463,6 +473,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   let lastOutput = "";
   let paused = null;
   let bypassedUsed = false;
+  let browserPending = false;
 
   const insertLog = db.prepare(
     "INSERT INTO execution_logs (execution_id, node_id, label, type_name, status, duration_ms, input_preview, output_preview, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -524,7 +535,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
         let outcome;
         for (let attempt = 0; attempt <= retries; attempt++) {
           outcome = await executeNode(node, ctxSnap, nodeLast, {
-            db, userId: workflow.user_id, allowLocalMock, mockEndpoints, groqOpts, depth, triggerPayload, isCancelled, activeControllers, executionId,
+            db, userId: workflow.user_id, allowLocalMock, mockEndpoints, groqOpts, depth, triggerPayload, isCancelled, activeControllers, executionId, workflowId:workflow.id,
           });
           if (outcome.isSuccess || attempt === retries) break;
           await new Promise((r) => setTimeout(r, 20 * (attempt + 1)));
@@ -533,7 +544,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
           node, skipped: false, outcome,
           log: {
             nodeId: node.id, label: nodeLabel(node), typeName: node.type,
-            status: outcome.isSuccess ? "SUCCESS" : "FAILED",
+            status: outcome.browserPending ? "QUEUED_BROWSER" : outcome.isSuccess ? "SUCCESS" : "FAILED",
             executionMode: outcome.executionMode || "LIVE",
             usage: outcome.usage || null,
             durationMs: Date.now() - t0,
@@ -554,6 +565,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
         for (const e of outgoing) { resolvedEdges.add(e.id); edgeState.set(e.id, false); }
         continue;
       }
+      if (r.outcome.browserPending) browserPending=true;
       if (r.outcome.isSuccess) {
         ctx[r.node.id] = r.outcome.fields;
         lastOutput = r.outcome.outputPreview;
@@ -572,11 +584,12 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   }
 
   const totalDur = Date.now() - startMs;
-  const finalStatus = branchErrors.length === 0 ? "SUCCESS" : "FAILED";
+  const finalStatus = branchErrors.length === 0 ? (browserPending?"AWAITING_APPROVAL":"SUCCESS") : "FAILED";
   const errSummary = branchErrors.length === 0 ? null : branchErrors.join(" | ");
   const endNow = Date.now();
   (await db.prepare("UPDATE executions SET status = ?, total_duration_ms = ?, error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
-    .run(finalStatus, totalDur, errSummary, endNow, endNow, executionId));
+    .run(finalStatus, totalDur, errSummary, browserPending&&finalStatus==="AWAITING_APPROVAL"?null:endNow, endNow, executionId));
+  if(browserPending&&finalStatus==="FAILED")await db.prepare("UPDATE browser_jobs SET status='CANCELLED',updated_at=? WHERE execution_id=? AND status='QUEUED'").run(endNow,executionId);
   (await db.prepare("UPDATE workflows SET run_count = run_count + 1, last_run_status = ?, updated_at = ? WHERE id = ?")
     .run(finalStatus, endNow, workflow.id));
   activeControllers.delete(executionId);
@@ -585,7 +598,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
     (await logAudit(db, { userId: workflow.user_id, actorEmail: "engine", action: "WORKFLOW_FAILED", target: workflow.id, summary: errSummary || "Run failed", severity: "WARN" }));
   }
 
-  return { executionId, status: finalStatus, logs, totalDurationMs: totalDur, errorSummary: errSummary };
+  return { executionId, status: finalStatus==="AWAITING_APPROVAL"&&browserPending?"AWAITING_BROWSER":finalStatus, logs, totalDurationMs: totalDur, errorSummary: errSummary };
 }
 
 module.exports = {

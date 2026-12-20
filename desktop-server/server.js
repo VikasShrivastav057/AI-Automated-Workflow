@@ -14,6 +14,7 @@ const {
 } = require("./security");
 const { runWorkflowExecution, topologicalSort } = require("./engine");
 const { tickScheduler, tickCloudDaily } = require("./scheduler");
+const browserJobs = require("./browser-jobs");
 const { callGroq, DEFAULT_GROQ_MODEL } = require("./adapters/groq");
 const {
   getProviderConfig,
@@ -185,7 +186,9 @@ function createAiflowServer(opts = {}) {
 
   const server = http.createServer(async (req, res) => {
     const reqOrigin = req.headers.origin;
-    const corsOrigin = reqOrigin && allowedOrigins.includes(reqOrigin) ? reqOrigin : null;
+    const workerRoute = /^\/api\/browser\/worker\/(?:jobs(?:\/[A-Za-z0-9_-]+\/(?:claim|check|finish))?)$/.test(new URL(req.url||"/","http://localhost").pathname);
+    const workerExtensionOrigin=workerRoute && /^chrome-extension:\/\/[a-p]{32}$/.test(reqOrigin||"");
+    const corsOrigin = reqOrigin && (allowedOrigins.includes(reqOrigin)||workerExtensionOrigin) ? reqOrigin : null;
 
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
@@ -209,7 +212,7 @@ function createAiflowServer(opts = {}) {
     if (reqOrigin && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && !pathname.startsWith("/api/webhooks/")) {
       const hostOrigin = `http://${req.headers.host || "127.0.0.1"}`;
       const hostOriginHttps = `https://${req.headers.host || "127.0.0.1"}`;
-      if (!allowedOrigins.includes(reqOrigin) && reqOrigin !== hostOrigin && reqOrigin !== hostOriginHttps) {
+      if (!workerExtensionOrigin && !allowedOrigins.includes(reqOrigin) && reqOrigin !== hostOrigin && reqOrigin !== hostOriginHttps) {
         return sendJson(res, 403, { error: "Cross-origin state-changing request rejected." }, null);
       }
     }
@@ -679,6 +682,63 @@ function createAiflowServer(opts = {}) {
         return sendJson(res, 200, result, corsOrigin);
       }
 
+      // Browser worker: pairing grants only scoped browser-job permissions.
+      if(pathname==="/api/browser/demo"&&req.method==="GET"){
+        res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+        return res.end(fs.readFileSync(path.join(__dirname,"public","browser-demo.html"),"utf8"));
+      }
+      if(pathname==="/api/browser/download"&&req.method==="GET"){
+        const archive=Buffer.from(fs.readFileSync(path.join(__dirname,"public","browser-worker.zip.b64"),"utf8"),"base64");
+        res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":"attachment; filename=AIFlow-browser-worker.zip","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+        return res.end(archive);
+      }
+      if(pathname==="/api/browser/workers"&&["GET","POST"].includes(req.method)){
+        const user=await requireAuth(req,res,corsOrigin);if(!user)return;
+        if(req.method==="GET"){
+          const workers=await db.prepare("SELECT id,name,created_at,expires_at,revoked_at FROM browser_workers WHERE user_id=? ORDER BY created_at DESC LIMIT 30").all(user.id);
+          return sendJson(res,200,{workers},corsOrigin);
+        }
+        const b=await readJsonBody(req);
+        try{return sendJson(res,201,await browserJobs.pairWorker(db,user.id,b.name),corsOrigin);}
+        catch(e){return sendJson(res,400,{error:String(e.message)},corsOrigin);}
+      }
+      const workerRevoke=pathname.match(/^\/api\/browser\/workers\/([A-Za-z0-9_-]+)\/revoke$/);
+      if(workerRevoke&&req.method==="POST"){
+        const user=await requireAuth(req,res,corsOrigin);if(!user)return;
+        const r=await db.prepare("UPDATE browser_workers SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL").run(Date.now(),workerRevoke[1],user.id);
+        if(!r.changes)return sendJson(res,404,{error:"Worker unavailable."},corsOrigin);
+        const active=await db.prepare("SELECT id FROM browser_jobs WHERE worker_id=? AND user_id=? AND status='RUNNING'").all(workerRevoke[1],user.id);
+        for(const j of active)await browserJobs.cancelJob(db,user.id,j.id);
+        return sendJson(res,200,{ok:true},corsOrigin);
+      }
+      if(pathname==="/api/browser/jobs"&&req.method==="GET"){
+        const user=await requireAuth(req,res,corsOrigin);if(!user)return;
+        return sendJson(res,200,{jobs:await browserJobs.listJobs(db,user.id)},corsOrigin);
+      }
+      const browserCancel=pathname.match(/^\/api\/browser\/jobs\/([A-Za-z0-9_-]+)\/cancel$/);
+      if(browserCancel&&req.method==="POST"){
+        const user=await requireAuth(req,res,corsOrigin);if(!user)return;
+        const ok=await browserJobs.cancelJob(db,user.id,browserCancel[1]);
+        return sendJson(res,ok?200:409,ok?{ok:true}:{error:"Job unavailable or already finished."},corsOrigin);
+      }
+      if(workerRoute){
+        const worker=await browserJobs.authenticateWorker(db,req.headers.authorization);
+        if(!worker)return sendJson(res,401,{error:"Browser worker authorization required."},corsOrigin);
+        if(pathname==="/api/browser/worker/jobs"&&req.method==="GET")return sendJson(res,200,{jobs:await browserJobs.listJobs(db,worker.user_id,worker.id)},corsOrigin);
+        const match=pathname.match(/^\/api\/browser\/worker\/jobs\/([A-Za-z0-9_-]+)\/(claim|check|finish)$/);
+        if(match&&req.method==="POST"){
+          const b=await readJsonBody(req);
+          let job;
+          try{
+            if(match[2]==="claim")job=await browserJobs.claimJob(db,worker,match[1]);
+            if(match[2]==="check")job=await browserJobs.checkJob(db,worker,match[1]);
+            if(match[2]==="finish")job=await browserJobs.finishJob(db,worker,match[1],b);
+          }catch(e){return sendJson(res,400,{error:String(e.message)},corsOrigin);}
+          return sendJson(res,job?200:409,job?{job}:{error:"Job not available, expired, or claimed by another worker."},corsOrigin);
+        }
+        return sendJson(res,404,{error:"Worker endpoint not found."},corsOrigin);
+      }
+
       // ── User-Scoped Workflows ─────────────────────────────────────
       if (pathname === "/api/workflows" && req.method === "GET") {
         const user = (await requireAuth(req, res, corsOrigin));
@@ -698,6 +758,7 @@ function createAiflowServer(opts = {}) {
         const id = `wf_${generateToken(6)}`;
         const now = Date.now();
         const triggerType = String(body.triggerType || "MANUAL").toUpperCase();
+        if(nodes.some(n=>n.type==="BROWSER_TASK")&&triggerType!=="MANUAL")return sendJson(res,400,{error:"Browser tasks use a manual trigger."},corsOrigin);
         const webhookSecret = triggerType === "WEBHOOK" ? (body.webhookSecret || generateToken(16)) : null;
         const status = ["DRAFT", "ACTIVE", "PAUSED"].includes(body.status) ? body.status : "DRAFT";
         if(opts.cloud&&status==="ACTIVE"&&nodes.some(n=>n.type==="SCHEDULE_TRIGGER"&&n.config?.cloudDaily===true)&&(!require("./scheduler").dailyEligible({nodes_json:JSON.stringify(nodes)})||triggerType!=="SCHEDULE"))return sendJson(res,400,{error:"Cloud daily workflow must use a schedule trigger and only eligible read-only nodes (max 10)."},corsOrigin);
@@ -736,6 +797,7 @@ function createAiflowServer(opts = {}) {
         const graphError = workflowGraphError(body.nodes, body.edges);
         if (graphError) return sendJson(res, 400, { error: graphError }, corsOrigin);
         const triggerType = String(body.triggerType || row.trigger_type).toUpperCase();
+        if(body.nodes.some(n=>n.type==="BROWSER_TASK")&&triggerType!=="MANUAL")return sendJson(res,400,{error:"Browser tasks use a manual trigger."},corsOrigin);
         if (!["MANUAL", "WEBHOOK", "SCHEDULE", "API", "GMAIL"].includes(triggerType)) return sendJson(res, 400, { error: "Invalid trigger." }, corsOrigin);
         const status = ["DRAFT", "ACTIVE", "PAUSED"].includes(body.status) ? body.status : row.status;
         if(opts.cloud&&status==="ACTIVE"&&body.nodes.some(n=>n.type==="SCHEDULE_TRIGGER"&&n.config?.cloudDaily===true)&&(!require("./scheduler").dailyEligible({nodes_json:JSON.stringify(body.nodes)})||triggerType!=="SCHEDULE"))return sendJson(res,400,{error:"Cloud daily workflow must use a schedule trigger and only eligible read-only nodes (max 10)."},corsOrigin);
@@ -786,6 +848,7 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/executions" && req.method === "GET") {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
+        await browserJobs.expireJobs(db,user.id);
         const rows = (await db.prepare("SELECT * FROM executions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").all(user.id));
         return sendJson(res, 200, {
           executions: await Promise.all(rows.map(async (r) => ({
@@ -802,6 +865,8 @@ function createAiflowServer(opts = {}) {
         const ex = (await db.prepare("SELECT * FROM executions WHERE id = ?").get(execCancelMatch[1]));
         if (!ex) return sendJson(res, 404, { error: "Execution not found." }, corsOrigin);
         if (ex.user_id !== user.id && user.role !== "SUPER_ADMIN") return sendJson(res, 403, { error: "Forbidden." }, corsOrigin);
+        const bj=await db.prepare("SELECT id FROM browser_jobs WHERE execution_id=? AND status IN ('QUEUED','RUNNING')").get(ex.id);
+        if(bj)await browserJobs.cancelJob(db,ex.user_id,bj.id);
         cancelledExecs.add(ex.id);
         activeControllers.get(ex.id)?.forEach((c) => c.abort());
         (await db.prepare("UPDATE executions SET status = 'CANCELLED', error_summary = 'Cancelled by user', finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('RUNNING','AWAITING_APPROVAL','INTERRUPTED')")
@@ -816,6 +881,7 @@ function createAiflowServer(opts = {}) {
         const ex = (await db.prepare("SELECT * FROM executions WHERE id = ?").get(execResumeMatch[1]));
         if (!ex) return sendJson(res, 404, { error: "Execution not found." }, corsOrigin);
         if (ex.user_id !== user.id && user.role !== "SUPER_ADMIN") return sendJson(res, 403, { error: "Forbidden." }, corsOrigin);
+        if(await db.prepare("SELECT id FROM browser_jobs WHERE execution_id=?").get(ex.id))return sendJson(res,409,{error:"Browser tasks are completed by your paired worker, not resumed."},corsOrigin);
         const wf = (await db.prepare("SELECT * FROM workflows WHERE id = ?").get(ex.workflow_id));
         if (!wf) return sendJson(res, 404, { error: "Source workflow deleted." }, corsOrigin);
         const result = await runWorkflowExecution(db, wf, {
@@ -1075,12 +1141,16 @@ function workflowGraphError(nodes, edges) {
   const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
   for (const n of nodes) {
     if (!n || !validId(n.id) || ids.has(n.id) || typeof n.type !== "string" || (n.config != null && (typeof n.config !== "object" || Array.isArray(n.config)))) return "Invalid or duplicate node.";
+    if(n.type==="BROWSER_TASK"){try{browserJobs.validateSpec(n.config);}catch(e){return e.message;}}
     ids.add(n.id);
   }
   for (const e of edges) {
     if (!e || !validId(e.id) || edgeIds.has(e.id) || !ids.has(e.fromNodeId) || !ids.has(e.toNodeId)) return "Invalid or duplicate connection.";
     edgeIds.add(e.id);
   }
+  const browserNodes=nodes.filter(n=>n.type==="BROWSER_TASK");
+  if(browserNodes.length>1)return "One browser task per workflow is supported.";
+  if(browserNodes.length&&(edges.some(e=>e.fromNodeId===browserNodes[0].id)||nodes.some(n=>["APPROVAL_GATE","SUB_WORKFLOW","GMAIL_SEND","TELEGRAM_NOTIFY","SLACK_POST","DISCORD_POST"].includes(n.type))))return "A browser task must be terminal and cannot be combined with another approval, send, or sub-workflow node.";
   return topologicalSort(nodes, edges) ? null : "Workflow graph contains a cycle.";
 }
 
@@ -1215,6 +1285,10 @@ async function cloudHandler(req, res) {
       cloudAppPromise = require("./cloud-db").openCloudDatabase()
         .then(async ({db, adminBoot}) => {
           const app = createAiflowServer({ db, adminBoot, cloud: true, allowLocalMock: false, allowedOrigins: "" });
+          if (process.env.AIFLOW_CLOUD_BROWSER_SMOKE_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
+            try{await require("./cloud-smoke").runCloudSmokeTest(app,{id:process.env.AIFLOW_CLOUD_BROWSER_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,browserOnly:true});}
+            catch{console.warn("AIFlow browser worker smoke could not complete.");}
+          }
           if (process.env.AIFLOW_CLOUD_STUDIO_SMOKE_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
             try{await require("./cloud-smoke").runCloudSmokeTest(app,{id:process.env.AIFLOW_CLOUD_STUDIO_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,studioOnly:true});}
             catch{console.warn("AIFlow studio smoke could not complete.");}

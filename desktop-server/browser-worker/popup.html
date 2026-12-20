@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AIFlow Browser Worker</title><link rel="stylesheet" href="popup.css"></head>
+<body><header><strong>AIFlow Browser Worker</strong><small>Active-tab automation</small></header>
+<main><div id="message" role="status"></div>
+<section id="pair"><h2>Connect your browser</h2><p>In AIFlow → Browser Worker, generate a pairing token. Paste it here. This token can access browser jobs only.</p><label>Pairing token<input type="password" id="token" autocomplete="off"></label><button id="connect">Connect</button></section>
+<section id="paired" hidden><div class="row"><span id="connection">Paired</span><button class="secondary" id="disconnect">Disconnect</button></div><div class="row"><h2>Browser jobs</h2><button class="secondary" id="refresh">Refresh</button></div><div id="jobs"></div></section>
+<section id="task" hidden><div class="row"><h2 id="taskTitle">Task</h2><button class="secondary" id="leave">Jobs</button></div><p id="target"></p><p id="progress"></p><div id="step"></div><div id="review"></div><div id="result"></div><button class="secondary" id="fail">Mark task failed</button></section>
+<p class="foot">Use only on websites you are authorized to access. Sign in normally if asked. No CAPTCHA bypass, hidden data extraction, or automatic final submission.</p>
+</main><script src="dom-action.js"></script><script src="popup.js"></script></body></html>

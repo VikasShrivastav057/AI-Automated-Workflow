@@ -108,6 +108,35 @@ const SCHEMA_SQL = `
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS browser_workers (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS browser_jobs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      workflow_id TEXT NOT NULL,
+      node_id TEXT NOT NULL,
+      execution_id TEXT NOT NULL REFERENCES executions(id) ON DELETE CASCADE,
+      worker_id TEXT REFERENCES browser_workers(id),
+      status TEXT NOT NULL CHECK(status IN ('QUEUED','RUNNING','SUCCESS','FAILED','CANCELLED','EXPIRED')),
+      spec_json TEXT NOT NULL,
+      result_json TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      lease_until INTEGER,
+      UNIQUE(execution_id,node_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_browser_jobs_owner ON browser_jobs(user_id,status,created_at);
+
     CREATE TABLE IF NOT EXISTS api_credentials (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

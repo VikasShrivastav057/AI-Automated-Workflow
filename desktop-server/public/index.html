@@ -81,6 +81,7 @@
       <button class="sec" data-tab="providers">AI Providers</button>
       <button class="sec" data-tab="wf">Workflows</button>
       <button class="sec" data-tab="integrations">Integrations</button>
+      <button class="sec" data-tab="browser">Browser Worker</button>
       <button class="sec" data-tab="exec">Executions</button>
       <button class="sec" data-tab="bk">Backups</button>
       <button class="sec hide" id="adminBtn" data-tab="admin">Super Admin</button>
@@ -276,6 +277,16 @@
       </div>
     </section>
 
+    <section id="tab-browser" class="card hide">
+      <div class="row-between"><div><h2>Browser Worker</h2><p class="muted">Run reviewed website steps in your own Chrome or Edge browser. No browser subscription required.</p></div><button class="sec" id="browserRefresh">Refresh jobs</button></div>
+      <div class="grid">
+        <div class="card"><h3>1. Install the worker</h3><p>Download and unzip the extension. Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>), enable Developer mode, and choose Load unpacked. Select the extracted folder.</p><a href="/api/browser/download" download style="color:#a5b4fc">Download AIFlow browser worker ZIP</a><p class="muted">The worker uses active-tab access only and connects to the hosted AIFlow app.</p></div>
+        <div class="card"><h3>2. Pair your browser</h3><label>Browser name<input id="browserName" value="My Chrome"></label><button id="browserPair">Generate pairing token</button><div id="browserPairResult" class="hide"><p class="muted">Copy this token into the extension. It expires in 7 days. Do not share it.</p><input id="browserToken" type="password" readonly autocomplete="off"><button class="sec" id="browserCopy">Copy token</button><button class="sec" id="browserClear">Hide token</button></div><div id="browserWorkers"></div></div>
+        <div class="card"><h3>3. Test or create a task</h3><p>Use the Browser Task workflow node for CSS-selector wait, fill, select, click, submit, extract, or manual login steps. Each step is reviewed in your browser.</p><button id="browserDemo">Create demo workflow</button><p class="muted">The demo does not send data to any third party. A browser task must be the last node in a manually triggered workflow.</p></div>
+      </div>
+      <h3>Task queue</h3><p id="browserMessage" role="status" class="muted"></p><div id="browserJobs"></div>
+    </section>
+
     <section id="tab-exec" class="card hide">
       <h2>Execution History</h2>
       <table><thead><tr><th>Workflow</th><th>Mode</th><th>Status</th><th>Duration</th><th>Details</th></tr></thead><tbody id="execBody"></tbody></table><div id="execDetails"></div>
@@ -464,7 +475,7 @@
       return data;
     };
 
-    const show = (id) => ["dash", "providers", "wf", "integrations", "exec", "bk", "admin"].forEach((t) =>
+    const show = (id) => ["dash", "providers", "wf", "integrations", "browser", "exec", "bk", "admin"].forEach((t) =>
       document.getElementById(`tab-${t}`).classList.toggle("hide", t !== id)
     );
 
@@ -607,7 +618,7 @@
         execBody.appendChild(el("tr", {}, [
           el("td", { textContent: e.workflow_name }),
           el("td", { textContent: e.mode }),
-          el("td", { textContent: e.status }),
+          el("td", { textContent: e.status==="AWAITING_APPROVAL"&&e.logs?.some(l=>l.status==="QUEUED_BROWSER")?"AWAITING_BROWSER":e.status }),
           el("td", { textContent: `${e.total_duration_ms}ms` }),
           el("td", {}, [el("button", { className: "sec", textContent: "View", onClick: () => {
             const details = document.getElementById("execDetails"); clearEl(details);
@@ -678,6 +689,9 @@
       if (b.dataset.tab === "wf") flowDraw();
       if (b.dataset.tab === "providers") loadProviders(false).catch(() => {});
       if (b.dataset.tab === "integrations") {loadGmail();loadApiCredentials();}
+      if(b.dataset.tab==="browser")loadBrowser();
+      if(b.dataset.tab==="exec")loadAll().catch(e=>console.error(e));
+      else {document.getElementById("browserToken").value="";document.getElementById("browserPairResult").classList.add("hide");}
     }));
     async function loadGmail() {
       const status=document.getElementById("gmailStatus");
@@ -895,6 +909,7 @@
       ["HTTP_REQUEST","HTTP request","Integration",{url:"https://example.com",method:"GET",headers:{}}],
       ["WEB_PAGE_EXTRACT","Website extract","Public HTML / text",{url:"https://example.com/"}],
       ["AUTH_API_REQUEST","Authenticated API","Secure connection",{url:"",method:"GET",credentialId:"",body:""}],
+      ["BROWSER_TASK","Browser Task","Paired Chrome / Edge",{startUrl:"https://example.com/",steps:[{action:"extract",selector:"h1",label:"Read heading"}]}],
       ["GMAIL_SEARCH","Gmail search","Integration · count only",{query:"is:unread",limit:5}],
       ["GMAIL_SEND","Gmail send","Approval · supported recipients",{to:"",subject:"",body:""}],
       ["GROQ_PROMPT","Groq AI","AI",{prompt:"Summarize the input: {{last}}",maxTokens:256}],
@@ -936,6 +951,7 @@
       function link(a,b,route){w.edges.push({id:uid(),fromNodeId:a.id,toNodeId:b.id,conditionLabel:route||""});}
       const t=template==="Daily website monitor"?add("SCHEDULE_TRIGGER",{samplePayload:"{}",cloudDaily:false}):add("MANUAL_TRIGGER",{samplePayload:"ok"});
       if(template==="Daily website monitor"){link(t,add("WEB_PAGE_EXTRACT"));}
+      if(template==="Browser form demo"){link(t,add("BROWSER_TASK",{startUrl:"https://desktop-server-zeta.vercel.app/api/browser/demo",steps:[{action:"fill",selector:"#demo-name",label:"Test value",value:"AIFlow browser test"},{action:"submit",selector:"#demo-submit",label:"Submit demo form"},{action:"extract",selector:"#confirmation",label:"Read confirmation"}]}));}
       if(template==="AI assistant"){const a=add("GROQ_PROMPT",{prompt:"Write one short greeting."});link(t,a);}
       if(template==="Gmail unread count"){link(t,add("GMAIL_SEARCH"));}
       if(template==="HTTP → JSON"){link(t,add("HTTP_REQUEST",{url:"https://api.github.com/",method:"GET"}));link(w.nodes[1],add("JSON_PARSE",{extractPath:"current_user_url"}));}
@@ -1039,6 +1055,31 @@
         box.append(el("label",{className:"inline",textContent:"Enable daily cloud run"},[enabled]));
         field("Desktop cron (optional)",flow.scheduleExpr||"",v=>flow.scheduleExpr=v);
       }
+      if(n.type==="BROWSER_TASK"){
+        box.append(el("h3",{textContent:"Browser steps"}),el("p",{className:"muted",textContent:"Use a public HTTPS website. Log in manually or enter sensitive values only in the local worker. Do not include passwords in this workflow."}));
+        n.config.steps ||= [];
+        const steps=el("div");box.append(steps);
+        function drawSteps(){
+          clearEl(steps);
+          n.config.steps.forEach((step,i)=>{
+            const row=el("div",{style:"border:1px solid var(--border);padding:8px;margin:8px 0;border-radius:8px"});
+            row.append(el("strong",{textContent:"Step "+(i+1)}));
+            const action=el("select",{"aria-label":"Browser step action"});
+            ["wait","fill","select","click","submit","extract","manual"].forEach(a=>action.append(el("option",{value:a,textContent:a})));action.value=step.action;
+            action.onchange=()=>{step.action=action.value;if(!["fill","select"].includes(step.action))delete step.value;flowMark();drawSteps();};
+            const label=el("input",{placeholder:"Step label","aria-label":"Step label"});label.value=step.label||"";label.oninput=()=>{step.label=label.value;flowMark();};
+            const selector=el("input",{placeholder:"CSS selector, e.g. #email","aria-label":"CSS selector"});selector.value=step.selector||"";selector.oninput=()=>{step.selector=selector.value;flowMark();};
+            row.append(action,label);
+            if(step.action!=="manual")row.append(selector);
+            if(["fill","select"].includes(step.action)){
+              const value=el("input",{placeholder:"Optional non-secret value","aria-label":"Non-secret value"});value.value=step.value||"";value.oninput=()=>{if(value.value)step.value=value.value;else delete step.value;flowMark();};row.append(value,el("p",{className:"muted",textContent:"Leave blank for local input. Passwords must never be saved here."}));
+            }
+            row.append(el("button",{className:"sec",textContent:"Remove step",onClick:()=>{n.config.steps.splice(i,1);flowMark();drawSteps();}}));steps.append(row);
+          });
+        }
+        drawSteps();box.append(el("button",{className:"sec",textContent:"+ Add step",onClick:()=>{if(n.config.steps.length<20){n.config.steps.push({action:"manual",label:"Sign in or complete action"});flowMark();drawSteps();}}}));
+        box.append(el("button",{className:"sec",textContent:"Open Browser Worker",onClick:()=>{show("browser");loadBrowser();}}));
+      }
       if(n.type==="WEB_PAGE_EXTRACT")box.append(el("p",{className:"muted",textContent:"Fetches public HTML/text and extracts title, text and links. It does not execute JavaScript or sign in to websites."}));
       if(n.type==="AUTH_API_REQUEST"){
         const select=el("select",{"aria-label":"Saved API connection"},[el("option",{value:"",textContent:"Select connection"})]);
@@ -1066,6 +1107,7 @@
     function renderFlowLogs(r){
       flowResults={};clearEl(F("flowLogs"));
       F("flowLogs").append(el("strong",{textContent:r.status+" · "+(r.totalDurationMs??0)+" ms"}));
+      if(r.status==="AWAITING_BROWSER")F("flowLogs").append(el("p",{textContent:"Your browser task is queued. Claim it in the paired extension. Completion will update execution history."}),el("button",{className:"sec",textContent:"View browser queue",onClick:()=>{show("browser");loadBrowser();}}));
       if(r.errorSummary)F("flowLogs").append(el("p",{textContent:r.errorSummary}));
       for(const l of r.logs||[]){
         flowResults[l.nodeId]=l.status;
@@ -1075,11 +1117,30 @@
     }
     F("flowSearch").addEventListener("input",flowList);F("nodeSearch").addEventListener("input",flowLibrary);
     F("flowNew").onclick=()=>flowNew();F("flowName").oninput=flowMark;F("flowStatus").onchange=flowMark;
-    ["Conditional routing","AI assistant","Gmail unread count","HTTP → JSON","Daily website monitor"].forEach(t=>F("flowTemplates").append(el("button",{className:"sec",textContent:t,onClick:()=>flowNew(t)})));
+    ["Conditional routing","AI assistant","Gmail unread count","HTTP → JSON","Daily website monitor","Browser form demo"].forEach(t=>F("flowTemplates").append(el("button",{className:"sec",textContent:t,onClick:()=>flowNew(t)})));
     F("flowDuplicate").onclick=()=>{if(!flow||flowBusy)return;const w=clone(flow);delete w.id;delete w.version;w.name+=" (copy)";w.status="DRAFT";flowOpen(w);flowMark();};
     F("flowLayout").onclick=()=>{if(!flow||flowBusy)return;flow.nodes.forEach((n,i)=>n.position={x:45+(i%4)*230,y:70+Math.floor(i/4)*135});flowMark();flowDraw();};
     F("flowSave").onclick=async()=>{if(flowBusy)return;flowLock(true);try{await flowSave();}catch(e){flowMessage("Save failed: "+e.message);}finally{flowLock(false);}};
     F("flowRun").onclick=async()=>{if(flowBusy||!flow)return;if(!flow.nodes.length)return flowMessage("Add a node before running.");if(!confirm("Run this workflow now? Live nodes may call external services."))return;flowLock(true);try{const id=flowDirty||!flow.id?await flowSave():flow.id;flowMessage("Running…");const r=await api("/api/workflows/"+id+"/run",{method:"POST",body:"{}"});renderFlowLogs(r);const needs=r.logs?.some(l=>["CONFIG_REQUIRED","CONFIGURATION_REQUIRED","PREVIEW_ONLY"].includes(l.executionMode));flowMessage(r.status+(needs?" · Some nodes require configuration or are preview only.":"")+(r.errorSummary?" · "+r.errorSummary:""));await loadAll();}catch(e){flowMessage("Run failed: "+e.message);}finally{flowLock(false);}};
+    async function loadBrowser(){
+      try{
+        const [w,j]=await Promise.all([api("/api/browser/workers"),api("/api/browser/jobs")]);
+        clearEl(F("browserWorkers"));clearEl(F("browserJobs"));
+        F("browserMessage").textContent=j.jobs.length?"":"No browser jobs yet. Create and run a Browser Task workflow.";
+        w.workers.filter(x=>!x.revoked_at&&x.expires_at>Date.now()).forEach(x=>F("browserWorkers").append(el("div",{className:"row-between",style:"margin-top:10px"},[el("span",{textContent:x.name+" · expires "+new Date(x.expires_at).toLocaleDateString()}),el("button",{className:"sec",textContent:"Revoke",onClick:async()=>{if(!confirm("Revoke this browser pairing and cancel its running task?"))return;try{await api("/api/browser/workers/"+x.id+"/revoke",{method:"POST",body:"{}"});await loadBrowser();}catch(e){F("browserMessage").textContent=e.message;}}})])));
+        for(const job of j.jobs){
+          const row=el("div",{className:"card",style:"margin:8px 0"},[el("div",{className:"row-between"},[el("strong",{textContent:job.spec.startUrl}),el("span",{className:"pill",textContent:job.status})]),el("p",{className:"muted",textContent:job.spec.steps.length+" steps · "+new Date(job.createdAt).toLocaleString()})]);
+          if(job.result)row.append(el("pre",{className:"out",textContent:job.result.output||("Completed steps: "+job.result.completedSteps)}));
+          if(["QUEUED","RUNNING"].includes(job.status))row.append(el("button",{className:"sec",textContent:"Cancel task",onClick:async()=>{if(!confirm("Cancel this browser task? Actions already performed cannot be undone."))return;try{await api("/api/browser/jobs/"+job.id+"/cancel",{method:"POST",body:"{}"});await loadBrowser();}catch(e){F("browserMessage").textContent=e.message;}}}));
+          F("browserJobs").append(row);
+        }
+      }catch(e){F("browserMessage").textContent=e.message;}
+    }
+    F("browserRefresh").onclick=loadBrowser;
+    F("browserPair").onclick=async()=>{F("browserPair").disabled=true;try{const r=await api("/api/browser/workers",{method:"POST",body:JSON.stringify({name:F("browserName").value})});F("browserToken").value=r.token;F("browserPairResult").classList.remove("hide");await loadBrowser();}catch(e){F("browserMessage").textContent=e.message;}finally{F("browserPair").disabled=false;}};
+    F("browserCopy").onclick=async()=>{try{await navigator.clipboard.writeText(F("browserToken").value);F("browserMessage").textContent="Pairing token copied. Paste it into the installed extension.";}catch{F("browserToken").type="text";F("browserToken").select();F("browserMessage").textContent="Copy the selected token and keep it private.";}}
+    F("browserClear").onclick=()=>{F("browserToken").value="";F("browserToken").type="password";F("browserPairResult").classList.add("hide");};
+    F("browserDemo").onclick=()=>{show("wf");flowNew("Browser form demo");};
     async function loadApiCredentials(){
       try{
         const r=await api("/api/integrations/api-credentials");apiCredentials=r.credentials||[];

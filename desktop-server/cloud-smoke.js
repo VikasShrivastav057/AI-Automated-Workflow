@@ -2,7 +2,7 @@
 
 // Operator-only one-time verification. No network endpoint, external service
 // calls, or credential output. Uses the same server route handlers and cloud DB.
-async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false, externalMailTest = null, studioOnly = false }) {
+async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false, externalMailTest = null, studioOnly = false, browserOnly = false }) {
   if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
   const marker = "cloud_smoke_test:" + id;
   const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
@@ -28,7 +28,34 @@ async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = 
     const login = await call("POST","/api/auth/login",{email,password});
     expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
     token=login.json.token;
-    if(studioOnly){
+    if(browserOnly){
+      const connection=await call("POST","/api/browser/workers",{name:"QA — temporary browser protocol worker"});
+      expect("workerPaired",connection.status===201&&!!connection.json.token);
+      const workerToken=connection.json.token;
+      let jobId;
+      try{
+        expect("workerNotAccountSession",(await call("GET","/api/workflows",undefined,workerToken)).status===401);
+        const w=await call("POST","/api/workflows",{name:"QA — browser worker protocol (fixture only)",triggerType:"MANUAL",nodes:[{id:"t",type:"MANUAL_TRIGGER",config:{}},{id:"b",type:"BROWSER_TASK",config:{startUrl:"https://desktop-server-zeta.vercel.app/api/browser/demo",steps:[{action:"extract",selector:"#confirmation",label:"QA fixture"}]}}],edges:[{id:"e",fromNodeId:"t",toNodeId:"b"}]});
+        expect("browserWorkflowCreated",w.status===201);
+        const run=await call("POST","/api/workflows/"+w.json.workflow.id+"/run",{});
+        expect("browserAwaitingWorker",run.status===200&&run.json.status==="AWAITING_BROWSER");
+        const listed=await call("GET","/api/browser/worker/jobs",undefined,workerToken);
+        jobId=listed.json.jobs?.find(j=>j.executionId===run.json.executionId)?.id;
+        expect("browserJobListed",listed.status===200&&!!jobId);
+        const route="/api/browser/worker/jobs/"+jobId;
+        expect("browserJobClaimed",(await call("POST",route+"/claim",{},workerToken)).status===200);
+        expect("browserLeaseVerified",(await call("POST",route+"/check",{},workerToken)).status===200);
+        const completed=await call("POST",route+"/finish",{status:"SUCCESS",completedSteps:1,output:"QA simulated protocol result; no website action performed."},workerToken);
+        expect("workerProtocolCompletion",completed.status===200&&completed.json.job?.status==="SUCCESS");
+        const history=await call("GET","/api/executions",undefined);
+        expect("executionResultPersisted",history.json.executions?.some(e=>e.id===run.json.executionId&&e.status==="SUCCESS"&&e.logs.some(l=>l.output_preview.includes("QA simulated protocol result"))));
+        passed=true;
+      }finally{
+        if(jobId)await call("POST","/api/browser/jobs/"+jobId+"/cancel",{});
+        const revoked=await call("POST","/api/browser/workers/"+connection.json.id+"/revoke",{});
+        expect("workerRevoked",revoked.status===200&&(await call("GET","/api/browser/worker/jobs",undefined,workerToken)).status===401);
+      }
+    } else if(studioOnly){
       const created=await call("POST","/api/workflows",{name:"QA — Workflow Studio daily check",status:"DRAFT",triggerType:"SCHEDULE",nodes:[{id:"t",type:"SCHEDULE_TRIGGER",label:"Daily",config:{cloudDaily:true,samplePayload:"ok"},position:{x:60,y:80}}],edges:[]});
       expect("studioCreated",created.status===201);
       const w=created.json.workflow;
