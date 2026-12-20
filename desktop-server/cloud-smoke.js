@@ -2,7 +2,7 @@
 
 // Operator-only one-time verification. No network endpoint, external service
 // calls, or credential output. Uses the same server route handlers and cloud DB.
-async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false }) {
+async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false, externalMailTest = null }) {
   if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
   const marker = "cloud_smoke_test:" + id;
   const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
@@ -28,7 +28,18 @@ async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = 
     const login = await call("POST","/api/auth/login",{email,password});
     expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
     token=login.json.token;
-    if (gmailReadOnly) {
+    if (externalMailTest) {
+      // Operator supplies a specific, time-limited, approved test message.
+      expect("mailOwnerMatched",email.trim().toLowerCase()===(process.env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase());
+      expect("approvalFresh",Number.isSafeInteger(externalMailTest.expiresAt)&&Date.now()<externalMailTest.expiresAt);
+      const p=await call("POST","/api/integrations/gmail/preview",{to:externalMailTest.to,subject:externalMailTest.subject,body:externalMailTest.body});
+      expect("previewCreated",p.status===200&&!!p.json.token);
+      expect("exactMessageVerified",p.json.message?.to===externalMailTest.to&&p.json.message?.subject===externalMailTest.subject&&p.json.message?.body===externalMailTest.body);
+      const result=await call("POST","/api/integrations/gmail/send-approved",{...p.json.message,token:p.json.token,confirm:true});
+      results.externalMailHttpStatus=result.status;
+      expect("externalMailAccepted",result.status===200&&result.json.ok===true&&!!result.json.deliveryRef);
+      passed=true;
+    } else if (gmailReadOnly) {
       expect("mailOwnerMatched",email.trim().toLowerCase()===(process.env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase());
       const search=await call("POST","/api/integrations/gmail/search",{query:'subject:"AIFlow connection test"',limit:5});
       results.inboxHttpStatus=search.status;

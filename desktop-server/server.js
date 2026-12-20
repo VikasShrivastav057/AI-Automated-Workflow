@@ -1171,6 +1171,12 @@ async function cloudHandler(req, res) {
               await require("./cloud-smoke").runCloudSmokeTest(app,{id:process.env.AIFLOW_CLOUD_GMAIL_READ_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,gmailReadOnly:true});
             } catch {console.warn("AIFlow Gmail read smoke test could not complete.");}
           }
+          if (process.env.AIFLOW_CLOUD_EXTERNAL_MAIL_TEST && process.env.AIFLOW_ADMIN_PASSWORD) {
+            try {
+              const externalMailTest=JSON.parse(process.env.AIFLOW_CLOUD_EXTERNAL_MAIL_TEST);
+              await require("./cloud-smoke").runCloudSmokeTest(app,{id:externalMailTest.id,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,externalMailTest});
+            } catch {console.warn("AIFlow external mail smoke test could not complete.");}
+          }
           return app;
         })
         .catch((error) => { cloudAppPromise = null; throw error; });
