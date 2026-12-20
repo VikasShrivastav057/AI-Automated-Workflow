@@ -50,6 +50,19 @@
     </nav>
   </header>
   <main>
+    <section id="connectionCard" class="card hide" style="max-width:600px;width:100%;margin:16px auto 0;">
+      <h2 style="margin-top:0;">Connect your desktop</h2>
+      <p class="muted">Your workflows, accounts, AI keys and backups stay on your computer. This web page does not run the backend.</p>
+      <label>Trusted desktop backend URL<input id="backendUrl" type="url" value="http://127.0.0.1:4321" autocomplete="off" spellcheck="false" /></label>
+      <button id="connectBtn" style="margin-top:12px;">Connect</button>
+      <p id="connectionStatus" role="status" class="muted">Not connected. Start AIFlow on your computer first.</p>
+      <details class="muted"><summary>How to connect</summary>
+        <p>On your desktop, open PowerShell in the repository's <code>desktop-server</code> folder and set the allowed origin before starting your usual AIFlow command:</p>
+        <pre class="out">$env:AIFLOW_ALLOWED_ORIGINS="http://127.0.0.1:4321,http://localhost:4321,https://desktop-server-zeta.vercel.app"</pre>
+        <p>Then start AIFlow exactly as you normally do (for example <code>npm start</code> or <code>node launcher.js</code>). Using the same launcher and data directory preserves your existing accounts and workflows.</p>
+        <p>Allow local network access if your browser requests it. For another device, use your own trusted HTTPS private-network endpoint, and allow this web origin on your backend. Never enter credentials for an unfamiliar server or expose port 4321 directly to the internet.</p>
+      </details>
+    </section>
     <section id="authCard" class="card" style="max-width:460px;margin:24px auto;">
       <h2>Sign in to Desktop Backend</h2>
       <p class="muted">Zero hardcoded passwords. Session tokens stay strictly in memory. Storage: <strong>desktop-local SQLite</strong> (separate from Android Keystore &amp; cloud Firestore).</p>
@@ -180,6 +193,63 @@
     // Session bearer token kept strictly in memory (never persisted in localStorage).
     let token = "";
     let currentUser = null;
+    const hostedWeb = location.hostname.endsWith(".vercel.app");
+    let backendOrigin = hostedWeb ? null : location.origin;
+    const connectionCard = document.getElementById("connectionCard");
+    const connectBtn = document.getElementById("connectBtn");
+    const backendUrl = document.getElementById("backendUrl");
+    const connectionStatus = document.getElementById("connectionStatus");
+    const authControls = ["email", "password", "loginBtn", "regBtn"];
+    function setAuthEnabled(enabled) {
+      for (const id of authControls) document.getElementById(id).disabled = !enabled;
+    }
+    function parseBackendOrigin(value) {
+      const u = new URL(value.trim());
+      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+      if ((u.protocol !== "https:" && !(loopback && u.protocol === "http:")) ||
+          u.username || u.password || u.pathname !== "/" || u.search || u.hash ||
+          u.origin === location.origin || u.hostname.endsWith(".vercel.app")) {
+        throw new Error("Enter a trusted HTTPS desktop origin, or a local loopback HTTP URL, without a path.");
+      }
+      return u.origin;
+    }
+    if (hostedWeb) {
+      connectionCard.classList.remove("hide");
+      setAuthEnabled(false);
+      backendUrl.addEventListener("input", () => {
+        backendOrigin = null;
+        setAuthEnabled(false);
+        connectionStatus.textContent = "URL changed. Connect before signing in.";
+      });
+      connectBtn.addEventListener("click", async () => {
+        if (token) return;
+        backendOrigin = null;
+        setAuthEnabled(false);
+        connectBtn.disabled = true;
+        backendUrl.disabled = true;
+        connectionStatus.textContent = "Checking desktop connection…";
+        try {
+          const candidate = parseBackendOrigin(backendUrl.value);
+          const response = await fetch(candidate + "/api/health", {
+            redirect: "error", credentials: "omit", cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(8000),
+          });
+          const health = await response.json();
+          if (!response.ok || health.status !== "HEALTHY" || !health.storageBoundary?.desktopLocal?.includes("SQLite")) {
+            throw new Error("The endpoint did not return an AIFlow desktop health response.");
+          }
+          backendOrigin = candidate;
+          setAuthEnabled(true);
+          connectionStatus.textContent = "Connected to " + candidate + ". Sign in with your desktop account.";
+        } catch (e) {
+          connectionStatus.textContent = "Connection failed. Confirm the desktop is running, the URL is correct, and this web origin is allowed. " + e.message;
+        } finally {
+          connectBtn.disabled = false;
+          backendUrl.disabled = false;
+        }
+      });
+    }
 
     function el(tag, attrs = {}, children = []) {
       const node = document.createElement(tag);
@@ -203,8 +273,13 @@
     }
 
     const api = async (path, opts = {}) => {
-      const r = await fetch(path, {
+      if (!backendOrigin) throw new Error("Connect your trusted desktop backend first.");
+      if (!path.startsWith("/api/")) throw new Error("Invalid API path.");
+      const r = await fetch(backendOrigin + path, {
         ...opts,
+        redirect: "error",
+        credentials: "omit",
+        cache: "no-store",
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -493,18 +568,40 @@
     });
 
     document.getElementById("loginBtn").addEventListener("click", async () => {
+      if (!backendOrigin) return;
+      if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; }
+      setAuthEnabled(false);
       try {
         const d = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
         token = d.token;
+        connectionCard.classList.add("hide");
+        document.getElementById("password").value = "";
         enterApp(d.user);
       } catch (e) { document.getElementById("authMsg").textContent = e.message; }
+      finally {
+        if (!token) {
+          setAuthEnabled(Boolean(backendOrigin));
+          if (hostedWeb) { backendUrl.disabled = false; connectBtn.disabled = false; }
+        }
+      }
     });
     document.getElementById("regBtn").addEventListener("click", async () => {
+      if (!backendOrigin) return;
+      if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; }
+      setAuthEnabled(false);
       try {
         const d = await api("/api/auth/register", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
         token = d.token;
+        connectionCard.classList.add("hide");
+        document.getElementById("password").value = "";
         enterApp(d.user);
       } catch (e) { document.getElementById("authMsg").textContent = e.message; }
+      finally {
+        if (!token) {
+          setAuthEnabled(Boolean(backendOrigin));
+          if (hostedWeb) { backendUrl.disabled = false; connectBtn.disabled = false; }
+        }
+      }
     });
     document.getElementById("logoutBtn").addEventListener("click", async () => {
       try { await api("/api/auth/logout", { method: "POST" }); } catch {}

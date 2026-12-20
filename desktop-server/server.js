@@ -164,6 +164,9 @@ function createAiflowServer(opts = {}) {
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
         ...(corsOrigin ? { "Access-Control-Allow-Origin": corsOrigin } : {}),
+        ...(corsOrigin && req.headers["access-control-request-private-network"] === "true"
+          ? { "Access-Control-Allow-Private-Network": "true" } : {}),
+        "Vary": "Origin, Access-Control-Request-Private-Network",
         "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type,Authorization,X-AIFlow-Signature,X-Idempotency-Key",
       });
