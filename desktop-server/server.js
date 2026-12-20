@@ -354,6 +354,39 @@ function createAiflowServer(opts = {}) {
         return sendJson(res, 200, { user: safeUser(user) }, corsOrigin);
       }
 
+      // Gmail OAuth state is bound to the authenticated user and consumed once.
+      if (pathname === "/api/integrations/gmail/callback" && req.method === "GET") {
+        try {
+          await require("./adapters/gmail").finish(db,urlObj.searchParams.get("state"),urlObj.searchParams.get("code"));
+          return sendJson(res,200,{ok:true,message:"Gmail connected. Close this tab and refresh Integrations."},corsOrigin);
+        } catch {
+          return sendJson(res,400,{ok:false,error:"Gmail connection failed or was cancelled. Reconnect from AIFlow."},corsOrigin);
+        }
+      }
+      if (pathname === "/api/integrations/gmail" && req.method === "GET") {
+        const user = await requireAuth(req,res,corsOrigin); if (!user) return;
+        return sendJson(res,200,await require("./adapters/gmail").status(db,user.id),corsOrigin);
+      }
+      if (pathname === "/api/integrations/gmail/connect" && req.method === "POST") {
+        const user = await requireAuth(req,res,corsOrigin); if (!user) return;
+        const gmail = require("./adapters/gmail");
+        if (!gmail.settings().configured) return sendJson(res,503,{error:"Gmail OAuth client ID, client secret and encryption key are required."},corsOrigin);
+        return sendJson(res,200,{authorizationUrl:await gmail.begin(db,user.id)},corsOrigin);
+      }
+      if (pathname === "/api/integrations/gmail/test" && req.method === "POST") {
+        const user = await requireAuth(req,res,corsOrigin); if (!user) return;
+        const body=await readJsonBody(req);
+        if(body.confirm!==true) return sendJson(res,400,{error:"Confirm sending one test message to your own account."},corsOrigin);
+        const result=await require("./adapters/gmail").send(db,user.id,{to:user.email,subject:"AIFlow connection test",body:"AIFlow Gmail integration test. No action is required."});
+        return sendJson(res,result.ok?200:503,result,corsOrigin);
+      }
+      if (pathname === "/api/integrations/gmail/disconnect" && req.method === "POST") {
+        const user=await requireAuth(req,res,corsOrigin); if (!user) return;
+        await db.prepare("DELETE FROM gmail_credentials WHERE user_id=?").run(user.id);
+        await db.prepare("DELETE FROM gmail_oauth_states WHERE user_id=?").run(user.id);
+        return sendJson(res,200,{ok:true},corsOrigin);
+      }
+
       // ── Groq Primary AI Backend Service (Key stays server-side) ──
       if (req.method === "GET" && pathname === "/api/ai/groq/status") {
         const user = (await requireAuth(req, res, corsOrigin));

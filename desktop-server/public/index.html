@@ -43,6 +43,7 @@
       <button class="sec" data-tab="dash">Dashboard</button>
       <button class="sec" data-tab="providers">AI Providers</button>
       <button class="sec" data-tab="wf">Workflows</button>
+      <button class="sec" data-tab="integrations">Integrations</button>
       <button class="sec" data-tab="exec">Executions</button>
       <button class="sec" data-tab="bk">Backups</button>
       <button class="sec hide" id="adminBtn" data-tab="admin">Super Admin</button>
@@ -85,6 +86,31 @@
       <div class="card" style="margin-top:12px;">
         <h3>Storage Separation</h3>
         <ul class="muted" id="storageList"></ul>
+      </div>
+    </section>
+
+    <section id="tab-integrations" class="hide">
+      <div class="card">
+        <h2>Gmail</h2>
+        <p id="gmailStatus" role="status" class="muted">Checking connection…</p>
+        <p class="muted">Only Gmail send permission is requested. Each account's authorization is encrypted and kept on the server.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="gmailConnect">Connect Gmail</button>
+          <button id="gmailRefresh" class="sec">Refresh status</button>
+          <button id="gmailTest" class="sec" disabled>Send one test email to myself</button>
+          <button id="gmailDisconnect" class="sec" disabled>Disconnect Gmail</button>
+        </div>
+        <a id="gmailAuthorize" class="hide" target="_blank" rel="noopener noreferrer" style="color:#a5b4fc;display:none;margin-top:12px">Authorize AIFlow with Google</a>
+        <p id="gmailMsg" role="status" class="muted"></p>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>External website / API</h2>
+        <p class="muted">Create a read-only HTTPS workflow. Private network addresses and redirects are blocked. Website login and form submissions require separate integrations.</p>
+        <label>Workflow name<input id="websiteName" value="Website connectivity check"></label>
+        <label>Public HTTPS URL<input id="websiteUrl" type="url" value="https://example.com/"></label>
+        <button id="websiteTest" style="margin-top:12px">Create and run GET workflow</button>
+        <p id="websiteMsg" role="status" class="muted"></p>
+        <pre class="out hide" id="websiteOutput"></pre>
       </div>
     </section>
 
@@ -336,7 +362,7 @@
       return data;
     };
 
-    const show = (id) => ["dash", "providers", "wf", "exec", "bk", "admin"].forEach((t) =>
+    const show = (id) => ["dash", "providers", "wf", "integrations", "exec", "bk", "admin"].forEach((t) =>
       document.getElementById(`tab-${t}`).classList.toggle("hide", t !== id)
     );
 
@@ -567,7 +593,54 @@
     document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
       show(b.dataset.tab);
       if (b.dataset.tab === "providers") loadProviders(false).catch(() => {});
+      if (b.dataset.tab === "integrations") loadGmail();
     }));
+    async function loadGmail() {
+      const status=document.getElementById("gmailStatus");
+      try {
+        const g=await api("/api/integrations/gmail");
+        status.textContent=g.connected?"Connected for Gmail sending":g.configured?"Ready to connect with Google":"Configuration required: Google OAuth client credentials have not been added.";
+        document.getElementById("gmailConnect").disabled=!g.configured;
+        document.getElementById("gmailTest").disabled=!g.connected;
+        document.getElementById("gmailDisconnect").disabled=!g.connected;
+      } catch(e) {status.textContent=e.message;}
+    }
+    document.getElementById("gmailRefresh").addEventListener("click",loadGmail);
+    document.getElementById("gmailConnect").addEventListener("click",async()=>{
+      const msg=document.getElementById("gmailMsg");
+      try {
+        const g=await api("/api/integrations/gmail/connect",{method:"POST",body:"{}"});
+        const link=document.getElementById("gmailAuthorize");
+        link.href=g.authorizationUrl;link.classList.remove("hide");link.style.display="inline-block";
+        msg.textContent="Open the authorization link, approve Google access, then refresh status.";
+      } catch(e){msg.textContent=e.message;}
+    });
+    document.getElementById("gmailTest").addEventListener("click",async()=>{
+      if(!confirm("Send one harmless AIFlow connection test email to "+currentUser.email+"?")) return;
+      const b=document.getElementById("gmailTest"),msg=document.getElementById("gmailMsg");b.disabled=true;
+      try {
+        const g=await api("/api/integrations/gmail/test",{method:"POST",body:JSON.stringify({confirm:true})});
+        msg.textContent="Gmail accepted the test message (ID "+g.messageId+"). Check your inbox.";
+      } catch(e){msg.textContent=e.message;} finally{b.disabled=false;}
+    });
+    document.getElementById("gmailDisconnect").addEventListener("click",async()=>{
+      if(!confirm("Disconnect this Gmail account from AIFlow?"))return;
+      try{await api("/api/integrations/gmail/disconnect",{method:"POST",body:"{}"});await loadGmail();}catch(e){document.getElementById("gmailMsg").textContent=e.message;}
+    });
+    document.getElementById("websiteTest").addEventListener("click",async()=>{
+      const b=document.getElementById("websiteTest"),msg=document.getElementById("websiteMsg"),out=document.getElementById("websiteOutput");
+      b.disabled=true;out.classList.add("hide");
+      try {
+        const url=new URL(document.getElementById("websiteUrl").value);
+        if(url.protocol!=="https:"||url.username||url.password)throw new Error("Enter a public HTTPS URL without embedded credentials.");
+        msg.textContent="Creating and running website workflow…";
+        const c=await api("/api/workflows",{method:"POST",body:JSON.stringify({name:document.getElementById("websiteName").value||"Website connectivity check",requiresApproval:false,nodes:[{id:"t",type:"MANUAL_TRIGGER",label:"Manual trigger",config:{}},{id:"web",type:"HTTP_REQUEST",label:"Fetch website",config:{url:url.href,method:"GET"}}],edges:[{id:"e",fromNodeId:"t",toNodeId:"web"}]})});
+        const r=await api("/api/workflows/"+c.workflow.id+"/run",{method:"POST",body:"{}"});
+        msg.textContent="Website workflow: "+r.status;
+        out.classList.remove("hide");out.textContent=JSON.stringify(r.logs.map(x=>({label:x.label,status:x.status,error:x.error,output:x.outputPreview})),null,2);
+        await loadAll();
+      } catch(e){msg.textContent=e.message;} finally{b.disabled=false;}
+    });
     document.getElementById("probeBtn").addEventListener("click", () => loadProviders(true));
     document.getElementById("refreshModelsBtn").addEventListener("click", refreshGroqModels);
     document.getElementById("analyticsAllUsers").addEventListener("change", () => loadProviders(false));

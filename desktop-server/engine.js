@@ -356,7 +356,14 @@ async function executeNode(node, ctx, lastOutput, opts) {
 
     default: {
       const payload = interpolate(cfg.text || cfg.body || cfg.row || cfg.payload || lastOutput, ctx, lastOutput);
-      const res = await invokeConnector({
+      // Gmail access is owner-scoped; never use another user's OAuth token.
+      const gmailConnected = node.type === "GMAIL_SEND" && !mockEndpoints[node.type] && !cfg.mockUrl &&
+        (await require("./adapters/gmail").status(db,userId)).connected;
+      const res = gmailConnected
+        ? await require("./adapters/gmail").send(db,userId,{
+          to:interpolate(cfg.to||"",ctx,lastOutput),subject:interpolate(cfg.subject||"",ctx,lastOutput),body:payload,
+        })
+        : await invokeConnector({
         type: node.type,
         config: cfg,
         payload,
@@ -498,7 +505,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
         const nodeLast = activeInputs.length > 1 ? activeInputs.join("\n") : (activeInputs[0] ?? lastSnap);
 
         const t0 = Date.now();
-        const retries = Math.min(Math.max(Number(node.retryCount || 0), 0), 3);
+        const retries = node.type === "GMAIL_SEND" ? 0 : Math.min(Math.max(Number(node.retryCount || 0), 0), 3);
         let outcome;
         for (let attempt = 0; attempt <= retries; attempt++) {
           outcome = await executeNode(node, ctxSnap, nodeLast, {
