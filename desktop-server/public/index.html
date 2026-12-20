@@ -38,7 +38,7 @@
 </head>
 <body>
   <header>
-    <div><h1>AIFlow V3 Desktop Console <span class="badge">SQLite Local Host</span></h1></div>
+    <div><h1>AIFlow V3 Desktop Console <span class="badge" id="storageBadge">SQLite Local Host</span></h1></div>
     <nav id="nav" class="hide">
       <button class="sec" data-tab="dash">Dashboard</button>
       <button class="sec" data-tab="providers">AI Providers</button>
@@ -69,13 +69,15 @@
     <section id="authCard" class="card" style="max-width:460px;margin:24px auto;">
       <h2>Sign in to AIFlow</h2>
       <p class="muted">Zero hardcoded passwords. Session tokens stay strictly in memory. Choose either cloud SQLite or desktop-local SQLite storage.</p>
-      <label>Email<input id="email" type="email" placeholder="you@example.com" autocomplete="username" /></label>
-      <label style="display:block;margin-top:10px;">Password<input id="password" type="password" placeholder="••••••••" autocomplete="current-password" /></label>
+      <form id="loginForm" action="/api/auth/login" method="post">
+      <label>Email<input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="username" required /></label>
+      <label style="display:block;margin-top:10px;">Password<input id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required /></label>
       <div style="display:flex;gap:8px;margin-top:14px;">
-        <button id="loginBtn" style="flex:1;">Sign In</button>
-        <button id="regBtn" class="sec" style="flex:1;">Register</button>
+        <button id="loginBtn" type="submit" style="flex:1;">Sign In</button>
+        <button id="regBtn" type="button" class="sec" style="flex:1;">Register</button>
       </div>
-      <p id="authMsg" class="muted" style="margin-top:10px;"></p>
+      </form>
+      <p id="authMsg" role="status" aria-live="polite" class="muted" style="margin-top:10px;"></p>
     </section>
 
     <section id="tab-dash" class="hide">
@@ -237,6 +239,7 @@
           backendOrigin = location.origin;
           setAuthEnabled(true);
           cloudStatus.textContent = "Cloud connected. Sign in with your cloud account.";
+          document.getElementById("storageBadge").textContent = "Cloud SQLite";
           connectionStatus.textContent = "Desktop mode not selected.";
         } catch {
           cloudStatus.textContent = "Cloud backend unavailable. Use a running desktop backend, or complete cloud setup.";
@@ -262,6 +265,7 @@
         cloudBtn.disabled = true;
         backendUrl.disabled = true;
         cloudStatus.textContent = "Desktop mode selected.";
+        document.getElementById("storageBadge").textContent = "SQLite Local Host";
         connectionStatus.textContent = "Checking desktop connection…";
         try {
           const candidate = parseBackendOrigin(backendUrl.value);
@@ -618,15 +622,20 @@
       await loadProviders(false);
     });
 
-    document.getElementById("loginBtn").addEventListener("click", async () => {
+    document.getElementById("loginForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
       if (!backendOrigin) return;
+      const form = new FormData(event.currentTarget);
+      const credentials = { email: String(form.get("email") || "").trim(), password: String(form.get("password") || "") };
+      document.getElementById("authMsg").textContent = "Signing in…";
       if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; cloudBtn.disabled = true; }
       setAuthEnabled(false);
       try {
-        const d = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
+        const d = await api("/api/auth/login", { method: "POST", body: JSON.stringify(credentials) });
         token = d.token;
         connectionCard.classList.add("hide");
         document.getElementById("password").value = "";
+        document.getElementById("authMsg").textContent = "";
         enterApp(d.user);
       } catch (e) { document.getElementById("authMsg").textContent = e.message; }
       finally {

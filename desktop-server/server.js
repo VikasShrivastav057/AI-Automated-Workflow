@@ -46,6 +46,25 @@ function readBody(req, maxBytes = MAX_JSON_BYTES) {
   });
 }
 
+// A Vercel Node request may already have a parsed JSON body. Preserve raw
+// stream handling for signed webhooks, which must verify the exact bytes.
+async function readJsonBody(req, maxBytes = MAX_JSON_BYTES) {
+  const declaredLength = Number(req.headers?.["content-length"] || 0);
+  if (declaredLength > maxBytes) throw Object.assign(new Error("Payload too large"), { statusCode: 413 });
+  let parsed = req.body;
+  if (parsed === undefined) {
+    const raw = req.readableEnded ? "" : await readBody(req, maxBytes);
+    parsed = JSON.parse(raw || "{}");
+  } else {
+    const raw = Buffer.isBuffer(parsed) ? parsed.toString("utf8") :
+      typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+    if (Buffer.byteLength(raw) > maxBytes) throw Object.assign(new Error("Payload too large"), { statusCode: 413 });
+    if (typeof parsed === "string" || Buffer.isBuffer(parsed)) parsed = JSON.parse(raw || "{}");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Object.assign(new Error("Expected a JSON object."), { statusCode: 400 });
+  return parsed;
+}
+
 function sendJson(res, status, data, origin) {
   const body = JSON.stringify(data);
   const headers = {
@@ -256,7 +275,7 @@ function createAiflowServer(opts = {}) {
         if (regCfg && JSON.parse(regCfg.value_json) === false) {
           return sendJson(res, 403, { error: "Self-registration is disabled by Super Admin." }, corsOrigin);
         }
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         const displayName = String(body.displayName || "").trim().slice(0, 80);
@@ -278,11 +297,16 @@ function createAiflowServer(opts = {}) {
       }
 
       if (req.method === "POST" && pathname === "/api/auth/login") {
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
+        if (!email || !password) {
+          if (opts.cloud) console.warn("AIFlow sign-in request missing required fields", { emailPresent: Boolean(email), passwordPresent: Boolean(password) });
+          return sendJson(res, 400, { error: "Enter both your email and password." }, corsOrigin);
+        }
         const userRow = (await db.prepare("SELECT * FROM users WHERE email = ?").get(email));
         if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+          if (opts.cloud) console.warn("AIFlow sign-in rejected", { accountFound: Boolean(userRow), designatedAdmin: email === adminBoot.email });
           (await logAudit(db, { actorEmail: email || "unknown", action: "LOGIN_FAILED", target: email || "unknown", summary: "Invalid credentials", severity: "SECURITY" }));
           return sendJson(res, 401, { error: "Invalid email or password." }, corsOrigin);
         }
@@ -295,7 +319,7 @@ function createAiflowServer(opts = {}) {
       }
 
       if (req.method === "POST" && pathname === "/api/auth/recover") {
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const recToken = String(body.recoveryToken || "").trim();
         const newPassword = String(body.newPassword || "");
@@ -351,7 +375,7 @@ function createAiflowServer(opts = {}) {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
         const cfg = (await getProviderConfig(db));
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const prompt = String(body.prompt || "").trim();
         if (!prompt || prompt.length > 16_000) {
           return sendJson(res, 400, { error: "Prompt is required and must be under 16,000 characters." }, corsOrigin);
@@ -445,7 +469,7 @@ function createAiflowServer(opts = {}) {
       if (req.method === "PUT" && pathname === "/api/ai/providers") {
         const admin = (await requireSuperAdmin(req, res, corsOrigin));
         if (!admin) return;
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const outcome = (await updateProviderConfig(db, body, admin));
         if (!outcome.ok) {
           return sendJson(res, outcome.statusCode || 400, { error: outcome.error }, corsOrigin);
@@ -468,7 +492,7 @@ function createAiflowServer(opts = {}) {
       if (req.method === "POST" && pathname === "/api/ai/route") {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const prompt = String(body.prompt || "").trim();
         if (!prompt || prompt.length > 16_000) {
           return sendJson(res, 400, { error: "Prompt is required and must be under 16,000 characters." }, corsOrigin);
@@ -518,7 +542,7 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/agents" && req.method === "POST") {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const name = String(body.name || "").trim().slice(0, 100);
         if (!name) return sendJson(res, 400, { error: "Agent name is required." }, corsOrigin);
         const provider = String(body.provider || (await getProviderConfig(db)).defaultProvider).trim().toUpperCase();
@@ -591,7 +615,7 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/workflows" && req.method === "POST") {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const nodes = Array.isArray(body.nodes) ? body.nodes : [];
         const edges = Array.isArray(body.edges) ? body.edges : [];
         if (nodes.length > 0 && !topologicalSort(nodes, edges)) {
@@ -645,7 +669,7 @@ function createAiflowServer(opts = {}) {
         const row = (await db.prepare("SELECT * FROM workflows WHERE id = ?").get(wfRunMatch[1]));
         if (!row) return sendJson(res, 404, { error: "Workflow not found." }, corsOrigin);
         if (row.user_id !== user.id && user.role !== "SUPER_ADMIN") return sendJson(res, 403, { error: "Forbidden." }, corsOrigin);
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const result = await runWorkflowExecution(db, row, {
           mode: body.mode || "MANUAL",
           triggerSummary: body.triggerSummary || "Manual API run",
@@ -718,7 +742,7 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/scheduler/tick" && req.method === "POST") {
         const admin = (await requireSuperAdmin(req, res, corsOrigin));
         if (!admin) return;
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const nowDate = body.nowIso ? new Date(body.nowIso) : new Date();
         const outcomes = await tickScheduler(db, nowDate, { checkMissed: Boolean(body.checkMissed), allowLocalMock, activeControllers });
         return sendJson(res, 200, { outcomes }, corsOrigin);
@@ -772,7 +796,7 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/backups/import" && req.method === "POST") {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
-        const env = JSON.parse(await readBody(req, MAX_JSON_BYTES * 2) || "{}");
+        const env = await readJsonBody(req, MAX_JSON_BYTES * 2);
         const outcome = (await restoreBackupEnvelope(db, user, env));
         if (!outcome.ok) {
           (await logAudit(db, { userId: user.id, actorEmail: user.email, action: "BACKUP_IMPORT_REJECTED", target: "import", summary: outcome.error, severity: "SECURITY" }));
@@ -826,7 +850,7 @@ function createAiflowServer(opts = {}) {
         if (!admin) return;
         const target = (await db.prepare("SELECT * FROM users WHERE id = ?").get(admUserPatch[1]));
         if (!target) return sendJson(res, 404, { error: "User not found." }, corsOrigin);
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const nextStatus = ["ACTIVE", "SUSPENDED"].includes(body.status) ? body.status : target.status;
         const nextRole = ["USER", "ADMIN", "SUPER_ADMIN"].includes(body.role) ? body.role : target.role;
         const nextPerms = Array.isArray(body.permissions) ? JSON.stringify(body.permissions) : target.permissions_json;
@@ -897,7 +921,7 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/admin/config" && req.method === "PUT") {
         const admin = (await requireSuperAdmin(req, res, corsOrigin));
         if (!admin) return;
-        const body = JSON.parse(await readBody(req) || "{}");
+        const body = await readJsonBody(req);
         const allowedKeys = new Set(["registration_enabled", "default_timezone", "webhook_max_bytes"]);
         for (const [k, v] of Object.entries(body)) {
           if (!allowedKeys.has(k)) continue;
@@ -1083,4 +1107,5 @@ async function cloudHandler(req, res) {
 
 module.exports = cloudHandler;
 module.exports.createAiflowServer = createAiflowServer;
+module.exports.readJsonBody = readJsonBody;
 

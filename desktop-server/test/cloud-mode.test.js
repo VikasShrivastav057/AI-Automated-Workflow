@@ -114,3 +114,13 @@ test("cloud operator password rotation is one-use and revokes prior sessions", a
     assert.equal((await db.prepare("SELECT password_hash FROM users WHERE id=?").get(admin.id)).password_hash,updated.password_hash);
   } finally { client.close(); }
 });
+
+test("serverless JSON request parsing accepts pre-parsed bodies without consuming the stream", async () => {
+  const {readJsonBody}=require("../server");
+  const payload={email:"qa@example.test",password:"TestPassword123!"};
+  assert.deepEqual(await readJsonBody({headers:{},body:payload,readableEnded:true}),payload);
+  assert.deepEqual(await readJsonBody({headers:{},body:JSON.stringify(payload),readableEnded:true}),payload);
+  await assert.rejects(readJsonBody({headers:{},body:payload,readableEnded:true},8), /Payload too large/);
+  await assert.rejects(readJsonBody({headers:{},body:[],readableEnded:true}), /Expected a JSON object/);
+  assert.deepEqual(await readJsonBody({headers:{},readableEnded:true}),{});
+});

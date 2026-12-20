@@ -1,7 +1,7 @@
 "use strict";
 
 const { SCHEMA_SQL, logAudit } = require("./db");
-const { generateToken, hashPassword } = require("./security");
+const { generateToken, hashPassword, verifyPassword } = require("./security");
 
 /** Narrow async adapter preserving SQLite SQL and parameter binding.
  * @libsql/client is loaded only in cloud mode; the desktop host remains zero-dependency.
@@ -71,6 +71,18 @@ async function initializeCloudDatabase(client, { adminEmail, adminPassword, admi
       ], "write");
       console.info("AIFlow cloud administrator password rotation applied or already completed.");
     }
+  }
+  // Diagnostic reports only booleans; never log passwords, hashes, email addresses
+  // or tokens. Confirms the actual cloud database agrees with the operator setting.
+  if (adminPasswordRotationId) {
+    const row = await db.prepare("SELECT password_hash,status FROM users WHERE id = ?").get(admin.id);
+    const failure = await db.prepare("SELECT actor_email FROM audit_logs WHERE action = 'LOGIN_FAILED' ORDER BY created_at DESC LIMIT 1").get();
+    console.info("AIFlow cloud administrator credential check", {
+      configuredPasswordMatches: verifyPassword(adminPassword, row.password_hash),
+      active: row.status === "ACTIVE",
+      previousLoginMatchedAdmin: failure ? failure.actor_email === email : null,
+      previousLoginMissingEmail: failure ? failure.actor_email === "unknown" : null,
+    });
   }
   const defaults = {
     storage_mode: "cloud-turso-sqlite",
