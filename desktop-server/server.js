@@ -671,9 +671,8 @@ function createAiflowServer(opts = {}) {
         const body = await readJsonBody(req);
         const nodes = Array.isArray(body.nodes) ? body.nodes : [];
         const edges = Array.isArray(body.edges) ? body.edges : [];
-        if (nodes.length > 0 && !topologicalSort(nodes, edges)) {
-          return sendJson(res, 400, { error: "Workflow graph contains a cycle." }, corsOrigin);
-        }
+        const graphError = workflowGraphError(nodes, edges);
+        if (graphError) return sendJson(res, 400, { error: graphError }, corsOrigin);
         const id = `wf_${generateToken(6)}`;
         const now = Date.now();
         const triggerType = String(body.triggerType || "MANUAL").toUpperCase();
@@ -702,6 +701,29 @@ function createAiflowServer(opts = {}) {
         if (!row) return sendJson(res, 404, { error: "Workflow not found." }, corsOrigin);
         if (row.user_id !== user.id && user.role !== "SUPER_ADMIN") return sendJson(res, 403, { error: "Forbidden." }, corsOrigin);
         return sendJson(res, 200, { workflow: formatWorkflowRow(row) }, corsOrigin);
+      }
+
+      if (wfIdMatch && req.method === "PUT") {
+        const user = await requireAuth(req, res, corsOrigin);
+        if (!user) return;
+        const row = await db.prepare("SELECT * FROM workflows WHERE id = ? AND user_id = ?").get(wfIdMatch[1], user.id);
+        if (!row) return sendJson(res, 404, { error: "Workflow not found." }, corsOrigin);
+        const body = await readJsonBody(req);
+        if (body.version !== row.version) return sendJson(res, 409, { error: "Workflow changed. Reopen the latest version before saving." }, corsOrigin);
+        const graphError = workflowGraphError(body.nodes, body.edges);
+        if (graphError) return sendJson(res, 400, { error: graphError }, corsOrigin);
+        const triggerType = String(body.triggerType || row.trigger_type).toUpperCase();
+        if (!["MANUAL", "WEBHOOK", "SCHEDULE", "API", "GMAIL"].includes(triggerType)) return sendJson(res, 400, { error: "Invalid trigger." }, corsOrigin);
+        const status = ["DRAFT", "ACTIVE", "PAUSED"].includes(body.status) ? body.status : row.status;
+        const secret = triggerType === "WEBHOOK" ? (row.webhook_secret || generateToken(16)) : row.webhook_secret;
+        const updated = await db.prepare(
+          "UPDATE workflows SET name=?, description=?, status=?, trigger_type=?, schedule_expr=?, schedule_timezone=?, webhook_secret=?, requires_approval=?, nodes_json=?, edges_json=?, version=version+1, updated_at=? WHERE id=? AND user_id=? AND version=? AND NOT EXISTS (SELECT 1 FROM executions WHERE workflow_id=? AND status IN ('RUNNING','AWAITING_APPROVAL'))"
+        ).run(String(body.name || row.name).slice(0,100), String(body.description ?? row.description ?? "").slice(0,500), status,
+          triggerType, body.scheduleExpr ?? row.schedule_expr, body.scheduleTimezone || row.schedule_timezone, secret,
+          (row.requires_approval || body.nodes.some(n => n.type === "GMAIL_SEND")) ? 1 : 0, JSON.stringify(body.nodes), JSON.stringify(body.edges), Date.now(), row.id, user.id, row.version, row.id);
+        if (!updated.changes) return sendJson(res, 409, { error: "Workflow changed or an execution is running/awaiting approval." }, corsOrigin);
+        await logAudit(db, { userId: user.id, actorEmail: user.email, action: "WORKFLOW_UPDATED", target: row.id, summary: "Workflow graph updated" });
+        return sendJson(res, 200, { workflow: formatWorkflowRow(await db.prepare("SELECT * FROM workflows WHERE id=?").get(row.id)) }, corsOrigin);
       }
 
       if (wfIdMatch && req.method === "DELETE") {
@@ -1010,6 +1032,21 @@ function createAiflowServer(opts = {}) {
       });
     },
   };
+}
+
+function workflowGraphError(nodes, edges) {
+  if (!Array.isArray(nodes) || !Array.isArray(edges) || nodes.length > 100 || edges.length > 300) return "Graph must contain at most 100 nodes and 300 edges.";
+  const ids = new Set(), edgeIds = new Set();
+  const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
+  for (const n of nodes) {
+    if (!n || !validId(n.id) || ids.has(n.id) || typeof n.type !== "string" || (n.config != null && (typeof n.config !== "object" || Array.isArray(n.config)))) return "Invalid or duplicate node.";
+    ids.add(n.id);
+  }
+  for (const e of edges) {
+    if (!e || !validId(e.id) || edgeIds.has(e.id) || !ids.has(e.fromNodeId) || !ids.has(e.toNodeId)) return "Invalid or duplicate connection.";
+    edgeIds.add(e.id);
+  }
+  return topologicalSort(nodes, edges) ? null : "Workflow graph contains a cycle.";
 }
 
 function formatWorkflowRow(r) {

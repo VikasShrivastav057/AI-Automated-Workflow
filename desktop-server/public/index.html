@@ -34,6 +34,43 @@
     label.inline { display: inline-flex; align-items: center; gap: 8px; width: auto; cursor: pointer; }
     label.inline input { width: auto; margin: 0; }
     @media (max-width: 600px) { main { padding: 12px; } th:nth-child(3), td:nth-child(3) { display: none; } }
+    main:has(#tab-wf:not(.hide)) {max-width: 1800px;}
+    #tab-wf {padding: 16px; min-width:0;}
+    .flow-title,.flow-toolbar,.flow-subbar,.flow-footer {display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;}
+    .flow-title h2,.flow-title p {margin:0 0 5px;}
+    .flow-shell {display:grid;grid-template-columns:220px minmax(0,1fr) 270px;gap:0;border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-top:18px;}
+    .flow-sidebar,.flow-inspect {padding:14px;background:#101827;min-width:0;overflow:auto;max-height:800px;}
+    .flow-sidebar {border-right:1px solid var(--border);}
+    .flow-inspect {border-left:1px solid var(--border);}
+    .flow-sidebar h3,.flow-inspect h3 {font-size:.86rem;margin:12px 0;}
+    .flow-sidebar button {width:100%;text-align:left;margin:3px 0;font-size:.8rem;padding:8px;min-height:33px;}
+    .flow-sidebar button.selected {border-color:#7dd3fc;background:#17334c;}
+    #flowList {max-height:190px;overflow:auto;}
+    .flow-workspace {min-width:0;background:#0b1220;}
+    .flow-toolbar {padding:12px;justify-content:flex-start;border-bottom:1px solid var(--border);}
+    .flow-toolbar input {flex:1;min-width:120px;margin:0;}
+    .flow-toolbar select {width:auto;margin:0;}
+    .flow-subbar,.flow-footer {padding:8px 12px;font-size:.75rem;color:var(--muted);}
+    .flow-subbar button {min-height:28px;font-size:.75rem;padding:5px 8px;}
+    #wfMsg {flex:1;min-width:120px;overflow-wrap:anywhere;}
+    #flowViewport {height:560px;overflow:auto;position:relative;background:#0d1724;background-image:radial-gradient(#344258 1px,transparent 1px);background-size:20px 20px;}
+    #flowWorld {position:relative;min-width:100%;min-height:100%;overflow:hidden;}
+    #flowLines,#flowNodes {position:absolute;inset:0;}
+    #flowLines {pointer-events:none;}
+    .flow-node {position:absolute;width:166px;height:84px;display:flex;flex-direction:column;justify-content:center;gap:4px;border:1px solid #41516c;border-radius:12px;background:#172235;box-shadow:0 6px 22px #0005;padding:12px;cursor:grab;touch-action:none;user-select:none;text-align:left;overflow:hidden;}
+    .flow-node.selected {border:2px solid #60d5d5;background:#173944;}
+    .flow-node[data-result="SUCCESS"] {border-color:#10b981;}
+    .flow-node[data-result="FAILED"] {border-color:#f43f5e;}
+    .flow-node strong {font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .flow-node small {font-size:.67rem;color:#a2bacb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .flow-node .node-kind {font-size:.69rem;color:#7dd3fc;}
+    .flow-inspect label {display:block;font-size:.76rem;color:var(--muted);margin-top:12px;}
+    .flow-inspect input,.flow-inspect select,.flow-inspect textarea {font-size:.82rem;}
+    .flow-inspect button {font-size:.78rem;min-height:32px;margin-top:8px;}
+    .flow-result {padding:14px;border-top:1px solid var(--border);font-size:.85rem;}
+    .flow-result article {padding:8px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;}
+    @media(max-width:1100px){.flow-shell{grid-template-columns:190px minmax(0,1fr)}.flow-inspect{grid-column:1/-1;border-left:0;border-top:1px solid var(--border);max-height:none;}}
+    @media(max-width:680px){.flow-shell{display:flex;flex-direction:column}.flow-sidebar{max-height:310px;border-right:0}.flow-toolbar{gap:6px}#flowViewport{height:440px}.flow-title h2{font-size:1.2rem}}
   </style>
 </head>
 <body>
@@ -209,19 +246,27 @@
     </section>
 
     <section id="tab-wf" class="card hide">
-      <h2>Workflows</h2>
-      <p id="wfMsg" class="muted" role="status" aria-live="polite"></p>
-      <div style="display:grid;gap:8px;max-width:520px;margin-bottom:14px;">
-        <input id="wfName" placeholder="Workflow Name" />
-        <select id="wfTrigger"><option>MANUAL</option><option>WEBHOOK</option><option>SCHEDULE</option></select>
-        <button id="createWfBtn">Create Branching Starter Workflow</button>
+      <div class="flow-title"><div><h2>Workflow Studio</h2><p class="muted">Build, connect and run automations.</p></div><button id="flowNew">+ New workflow</button></div>
+      <div class="flow-shell">
+        <aside class="flow-sidebar">
+          <h3>My workflows</h3><input id="flowSearch" placeholder="Search workflows" aria-label="Search workflows"><div id="flowList"></div>
+          <h3>Start from a template</h3><div id="flowTemplates"></div>
+          <h3>Node library</h3><input id="nodeSearch" placeholder="Find a node" aria-label="Find a node"><div id="nodeLibrary"></div>
+        </aside>
+        <div class="flow-workspace">
+          <div class="flow-toolbar"><input id="flowName" aria-label="Workflow name" placeholder="Workflow name"><select id="flowStatus" aria-label="Workflow status"><option>DRAFT</option><option>ACTIVE</option><option>PAUSED</option></select><button id="flowSave" class="sec">Save</button><button id="flowRun">▶ Run</button></div>
+          <div class="flow-subbar"><span id="wfMsg" role="status" aria-live="polite">Choose a workflow or create one.</span><button class="sec" id="flowDuplicate">Duplicate</button><button class="sec" id="flowLayout">Arrange</button></div>
+          <div id="flowViewport" tabindex="0" aria-label="Workflow canvas"><div id="flowWorld"><canvas id="flowLines" aria-hidden="true"></canvas><div id="flowNodes"></div></div></div>
+          <div class="flow-footer"><span id="flowCount">0 nodes</span><span>Drag nodes · Select a node to configure it · Use Connect to link nodes</span></div>
+          <details id="flowResult" class="flow-result"><summary>Latest execution</summary><div id="flowLogs" class="muted">No execution yet.</div></details>
+        </div>
+        <aside class="flow-inspect"><h3>Inspector</h3><div id="flowInspector" class="muted">Select a node to edit its settings.</div></aside>
       </div>
-      <table><thead><tr><th>Name</th><th>Trigger</th><th>Status</th><th>Action</th></tr></thead><tbody id="wfBody"></tbody></table>
     </section>
 
     <section id="tab-exec" class="card hide">
       <h2>Execution History</h2>
-      <table><thead><tr><th>Workflow</th><th>Mode</th><th>Status</th><th>Duration</th></tr></thead><tbody id="execBody"></tbody></table>
+      <table><thead><tr><th>Workflow</th><th>Mode</th><th>Status</th><th>Duration</th><th>Details</th></tr></thead><tbody id="execBody"></tbody></table><div id="execDetails"></div>
     </section>
 
     <section id="tab-bk" class="card hide">
@@ -541,31 +586,7 @@
       }
 
       const { workflows } = await api("/api/workflows");
-      const wfBody = document.getElementById("wfBody");
-      clearEl(wfBody);
-      for (const w of workflows) {
-        wfBody.appendChild(el("tr", {}, [
-          el("td", { textContent: w.name }),
-          el("td", { textContent: w.triggerType }),
-          el("td", { textContent: w.status }),
-          el("td", {}, [el("button", { textContent: "Run", onClick: async (event) => {
-            const msg = document.getElementById("wfMsg");
-            const button = event?.currentTarget;
-            if (button) button.disabled = true;
-            msg.textContent = "Running " + w.name + "…";
-            try {
-              const result = await api(`/api/workflows/${w.id}/run`, { method: "POST", body: "{}" });
-              const configRequired = result.logs?.some(l => ["CONFIGURATION_REQUIRED", "PREVIEW_ONLY"].includes(l.executionMode));
-              msg.textContent = w.name + ": " + result.status + (configRequired ? " — Some connectors require setup; no live delivery was confirmed." : "") + (result.errorSummary ? " — " + result.errorSummary : "");
-              await loadAll();
-            } catch (error) {
-              msg.textContent = "Workflow run failed: " + error.message;
-            } finally {
-              if (button) button.disabled = false;
-            }
-          } })]),
-        ]));
-      }
+      flowSetWorkflows(workflows);
 
       const { executions } = await api("/api/executions");
       const execBody = document.getElementById("execBody");
@@ -576,6 +597,11 @@
           el("td", { textContent: e.mode }),
           el("td", { textContent: e.status }),
           el("td", { textContent: `${e.total_duration_ms}ms` }),
+          el("td", {}, [el("button", { className: "sec", textContent: "View", onClick: () => {
+            const details = document.getElementById("execDetails"); clearEl(details);
+            details.append(el("h3",{textContent:e.workflow_name+" · "+e.status}));
+            for(const log of e.logs || []) details.append(el("details",{},[el("summary",{textContent:log.label+" · "+log.status}),el("pre",{className:"out",textContent:log.error||log.output_preview||"(No output)"})]));
+          } })]),
         ]));
       }
 
@@ -631,12 +657,13 @@
       document.getElementById("authCard").classList.add("hide");
       document.getElementById("nav").classList.remove("hide");
       document.getElementById("adminBtn").classList.toggle("hide", user.role !== "SUPER_ADMIN");
-      show("dash");
+      show("wf");
       loadAll().catch((e) => { console.error(e); });
     }
 
     document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
       show(b.dataset.tab);
+      if (b.dataset.tab === "wf") flowDraw();
       if (b.dataset.tab === "providers") loadProviders(false).catch(() => {});
       if (b.dataset.tab === "integrations") loadGmail();
     }));
@@ -840,25 +867,188 @@
       currentUser = null;
       location.reload();
     });
-    document.getElementById("createWfBtn").addEventListener("click", async () => {
-      const msg = document.getElementById("wfMsg");
-      const button = document.getElementById("createWfBtn");
-      button.disabled = true;
-      try {
-      await api("/api/workflows", { method: "POST", body: JSON.stringify({ name: document.getElementById("wfName").value || "Branch Demo", triggerType: document.getElementById("wfTrigger").value, requiresApproval: false, nodes: [{ id: "t1", label: "Manual Trigger", type: "MANUAL_TRIGGER", config: { samplePayload: "ok" } }, { id: "c1", label: "Check condition", type: "IF_CONDITION", config: { left: "{{t1.output}}", operator: "equals", right: "ok" } }, { id: "y1", label: "True branch", type: "TRANSFORM_JSON", config: { template: "TRUE branch" } }, { id: "n1", label: "False branch", type: "TRANSFORM_JSON", config: { template: "FALSE branch" } }], edges: [{ id: "e1", fromNodeId: "t1", toNodeId: "c1" }, { id: "e2", fromNodeId: "c1", toNodeId: "y1", conditionLabel: "true" }, { id: "e3", fromNodeId: "c1", toNodeId: "n1", conditionLabel: "false" }] }) });
-      msg.textContent = "Workflow created.";
-      await loadAll();
-      } catch (error) {
-        msg.textContent = "Workflow creation failed: " + error.message;
-      } finally {
-        button.disabled = false;
-      }
-    });
     document.getElementById("createBkBtn").addEventListener("click", async () => {
       const b = await api("/api/backups", { method: "POST" });
       document.getElementById("bkMsg").textContent = `Saved ${b.fileName} (${b.sha256.slice(0, 12)})`;
       await loadAll();
     });
+    // Workflow studio: graph data is persisted by the same authenticated API as the execution engine.
+    const F = id => document.getElementById(id);
+    const catalog = [
+      ["MANUAL_TRIGGER","Manual","Trigger",{samplePayload:"Hello AIFlow"}],
+      ["WEBHOOK_TRIGGER","Webhook","Trigger",{samplePayload:"{}"}],
+      ["SCHEDULE_TRIGGER","Schedule","Desktop scheduler",{samplePayload:"{}"}],
+      ["API_TRIGGER","API","Trigger",{samplePayload:"{}"}],
+      ["GMAIL_TRIGGER","Gmail trigger","Preview only",{samplePayload:"{}"}],
+      ["HTTP_REQUEST","HTTP request","Integration",{url:"https://example.com",method:"GET",headers:{}}],
+      ["GMAIL_SEARCH","Gmail search","Integration · count only",{query:"is:unread",limit:5}],
+      ["GMAIL_SEND","Gmail send","Approval · supported recipients",{to:"",subject:"",body:""}],
+      ["GROQ_PROMPT","Groq AI","AI",{prompt:"Summarize the input: {{last}}",maxTokens:256}],
+      ["TRANSFORM_JSON","Transform","Data",{template:"{{last}}"}],
+      ["JSON_PARSE","Parse JSON","Data",{source:"{{last}}",extractPath:""}],
+      ["IF_CONDITION","If / else","Logic",{left:"{{last}}",operator:"equals",right:"ok"}],
+      ["SWITCH","Switch","Logic",{expression:"{{last}}"}],
+      ["LOOP","Map items","Data",{source:"{{last}}",template:"{{item}}",maxIterations:20}],
+      ["WAIT_DELAY","Wait","Logic · max 5 seconds",{ms:1000}],
+      ["APPROVAL_GATE","Approval","Logic",{}],
+      ["SUB_WORKFLOW","Call workflow","Logic",{targetWorkflowId:""}]
+    ];
+    let flow=null, flowItems=[], flowSelected=null, flowDirty=false,flowBusy=false,flowConnect=null, flowResults={};
+    const clone = x => JSON.parse(JSON.stringify(x));
+    const uid = () => "n_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);
+    const cat = t => catalog.find(c=>c[0]===t);
+    const flowMessage = text => F("wfMsg").textContent=text;
+    function flowCanLeave(){return !flowBusy && (!flowDirty || confirm("Discard unsaved workflow changes?"));}
+    function flowMark(){flowDirty=true;flowMessage("Unsaved changes");}
+    function flowList(){
+      const q=F("flowSearch").value.toLowerCase();clearEl(F("flowList"));
+      for(const w of flowItems.filter(w=>w.name.toLowerCase().includes(q))){
+        F("flowList").append(el("button",{className:"sec "+(flow?.id===w.id?"selected":""),textContent:w.name+" · "+w.status,onClick:()=>{if(flowCanLeave())flowOpen(w);}}));
+      }
+      if(!flowItems.length)F("flowList").append(el("p",{className:"muted",textContent:"No saved workflows yet."}));
+    }
+    function flowSetWorkflows(items){flowItems=items;flowList();if(!flow){if(items.length)flowOpen(items[0]);else flowNew();}}
+    function flowOpen(w){
+      flow=clone(w);flow.nodes ||= [];flow.edges ||= [];flowSelected=null;flowConnect=null;flowDirty=false;flowResults={};
+      flow.nodes.forEach((n,i)=>{if(!n.position||!Number.isFinite(n.position.x)||!Number.isFinite(n.position.y))n.position={x:48+(i%4)*230,y:70+Math.floor(i/4)*135};else n.position={x:Math.max(5,Math.min(5800,n.position.x)),y:Math.max(5,Math.min(5800,n.position.y))};});
+      F("flowName").value=flow.name;F("flowStatus").value=flow.status;F("flowLogs").textContent="No execution selected.";F("flowResult").open=false;
+      flowMessage(flow.id?"Saved · version "+flow.version:"New workflow");flowList();flowDraw();flowInspector();
+    }
+    function flowNew(template="blank"){
+      if(!flowCanLeave())return;
+      const w={name:template==="blank"?"Untitled workflow":template,status:"DRAFT",triggerType:"MANUAL",requiresApproval:true,nodes:[],edges:[]};
+      function add(type,config){const c=cat(type);const n={id:uid(),type,label:c[1],config:config||clone(c[3]),position:{x:45+w.nodes.length*230,y:95}};w.nodes.push(n);return n;}
+      function link(a,b,route){w.edges.push({id:uid(),fromNodeId:a.id,toNodeId:b.id,conditionLabel:route||""});}
+      const t=add("MANUAL_TRIGGER",{samplePayload:"ok"});
+      if(template==="AI assistant"){const a=add("GROQ_PROMPT",{prompt:"Write one short greeting."});link(t,a);}
+      if(template==="Gmail unread count"){link(t,add("GMAIL_SEARCH"));}
+      if(template==="HTTP → JSON"){link(t,add("HTTP_REQUEST",{url:"https://api.github.com/",method:"GET"}));link(w.nodes[1],add("JSON_PARSE",{extractPath:"current_user_url"}));}
+      if(template==="Conditional routing"){const a=add("IF_CONDITION",{left:"{{"+t.id+".output}}",operator:"equals",right:"ok"});link(t,a);const yes=add("TRANSFORM_JSON",{template:"True branch"});const no=add("TRANSFORM_JSON",{template:"False branch"});no.position={x:yes.position.x,y:230};link(a,yes,"true");link(a,no,"false");}
+      flowOpen(w);flowMark();
+    }
+    function flowLibrary(){
+      const q=F("nodeSearch").value.toLowerCase();clearEl(F("nodeLibrary"));
+      catalog.filter(c=>c.join(" ").toLowerCase().includes(q)).forEach(c=>{
+        const b=el("button",{className:"sec",onClick:()=>flowAdd(c)},[el("strong",{textContent:"+ "+c[1]}),el("div",{className:"muted",textContent:c[2]})]);F("nodeLibrary").append(b);
+      });
+    }
+    function flowAdd(c){
+      if(!flow||flowBusy)return;
+      if(flow.nodes.length>=100)return flowMessage("Maximum 100 nodes.");
+      let i=flow.nodes.length;
+      const n={id:uid(),label:c[1],type:c[0],config:clone(c[3]),position:{x:48+(i%4)*230,y:70+Math.floor(i/4)*135}};
+      flow.nodes.push(n);flowSelected=n.id;flowMark();flowDraw();flowInspector();
+    }
+    function flowDraw(){
+      if(!flow)return;
+      const world=F("flowWorld"),viewport=F("flowViewport");
+      const width=Math.max(viewport.clientWidth||680,650,...flow.nodes.map(n=>Math.min(6000,n.position.x)+220));
+      const height=Math.max(560,...flow.nodes.map(n=>Math.min(6000,n.position.y)+150));
+      world.style.width=width+"px";world.style.height=height+"px";
+      clearEl(F("flowNodes"));
+      for(const n of flow.nodes){
+        const b=el("button",{className:"flow-node "+(n.id===flowSelected?"selected":""),"data-result":flowResults[n.id]||"","aria-label":n.label+" ("+n.type+")"},[el("span",{className:"node-kind",textContent:cat(n.type)?.[2]||n.type}),el("strong",{textContent:n.label||n.type}),el("small",{textContent:n.type})]);
+        b.style.left=n.position.x+"px";b.style.top=n.position.y+"px";
+        b.addEventListener("pointerdown",e=>{
+          if(flowBusy||e.button!==0)return;
+          const x=e.clientX,y=e.clientY,orig={...n.position};let moved=false;b.setPointerCapture(e.pointerId);
+          const move=ev=>{if(Math.hypot(ev.clientX-x,ev.clientY-y)<5&&!moved)return;moved=true;n.position.x=Math.round(Math.max(5,Math.min(5800,orig.x+ev.clientX-x)));n.position.y=Math.round(Math.max(5,Math.min(5800,orig.y+ev.clientY-y)));b.style.left=n.position.x+"px";b.style.top=n.position.y+"px";flowLines();};
+          const done=()=>{b.removeEventListener("pointermove",move);b.removeEventListener("pointerup",done);b.removeEventListener("pointercancel",done);if(moved){flowMark();flowSelected=n.id;flowDraw();flowInspector();}else flowPick(n.id);};
+          b.addEventListener("pointermove",move);b.addEventListener("pointerup",done);b.addEventListener("pointercancel",done);
+        });
+        b.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flowPick(n.id);}});
+        F("flowNodes").append(b);
+      }
+      F("flowCount").textContent=flow.nodes.length+" nodes · "+flow.edges.length+" connections";flowLines();
+    }
+    function flowLines(){
+      const canvas=F("flowLines"),world=F("flowWorld");const w=world.clientWidth,h=world.clientHeight;
+      canvas.width=w;canvas.height=h;const ctx=canvas.getContext("2d");if(!ctx)return;
+      ctx.strokeStyle="#7896ad";ctx.fillStyle="#9cb9cc";ctx.lineWidth=2;ctx.font="12px system-ui";
+      for(const edge of flow.edges){
+        const a=flow.nodes.find(n=>n.id===edge.fromNodeId),b=flow.nodes.find(n=>n.id===edge.toNodeId);if(!a||!b)continue;
+        const x=a.position.x+166,y=a.position.y+42,xx=b.position.x,yy=b.position.y+42,mid=(x+xx)/2;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(mid,y,mid,yy,xx,yy);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(xx,yy);ctx.lineTo(xx-8,yy-5);ctx.lineTo(xx-8,yy+5);ctx.closePath();ctx.fill();
+        if(edge.conditionLabel)ctx.fillText(edge.conditionLabel,mid,(y+yy)/2-8);
+      }
+    }
+    function flowPick(id){
+      if(flowBusy)return;
+      if(flowConnect&&flowConnect!==id){
+        const source=flowConnect;flowConnect=null;flowLink(source,id);
+      }else{flowSelected=id;flowConnect=null;flowDraw();flowInspector();}
+    }
+    function flowLink(from,to,conditionLabel=""){
+      if(from===to||flow.edges.some(e=>e.fromNodeId===from&&e.toNodeId===to&&String(e.conditionLabel||"")===conditionLabel))return flowMessage("Choose a different connection.");
+      const pending=[to],seen=new Set();
+      while(pending.length){const v=pending.pop();if(v===from)return flowMessage("Connection would create a cycle.");if(seen.has(v))continue;seen.add(v);pending.push(...flow.edges.filter(e=>e.fromNodeId===v).map(e=>e.toNodeId));}
+      flow.edges.push({id:uid(),fromNodeId:from,toNodeId:to,conditionLabel});flowMark();flowDraw();flowInspector();
+    }
+    function flowInspector(){
+      const box=F("flowInspector");clearEl(box);
+      const n=flow?.nodes.find(a=>a.id===flowSelected);
+      if(!n){box.textContent="Select a node to configure it.";return;}
+      box.append(el("strong",{textContent:n.label||n.type}),el("p",{className:"muted",textContent:n.type+" · "+(cat(n.type)?.[2]||"Existing node")}),el("p",{className:"muted",textContent:"Reference: {{"+n.id+".output}}"}));
+      function field(title,value,change,multiline=false){
+        const input=el(multiline?"textarea":"input",multiline?{rows:3}:{});input.value=value??"";input.addEventListener("input",()=>{change(input.value);flowMark();});box.append(el("label",{textContent:title},[input]));return input;
+      }
+      const label=field("Node name",n.label,v=>n.label=v);label.addEventListener("change",flowDraw);
+      n.config ||= {};
+      const keys=new Set([...Object.keys(cat(n.type)?.[3]||{}),...Object.keys(n.config)]);
+      for(const key of keys){
+        const original=n.config[key]??cat(n.type)?.[3]?.[key]??"";
+        if(typeof original==="object"||typeof original==="boolean")continue;
+        field(key,original,v=>{n.config[key]=typeof original==="number"?(Number(v)||0):v;},["template","prompt","body","samplePayload","source","systemPrompt"].includes(key));
+      }
+      const details=el("details",{},[el("summary",{textContent:"Advanced JSON configuration"})]);
+      const raw=el("textarea",{rows:8,"aria-label":"Node configuration JSON"});raw.value=JSON.stringify(n.config,null,2);
+      details.append(raw,el("button",{className:"sec",textContent:"Apply JSON",onClick:()=>{try{const val=JSON.parse(raw.value);if(!val||Array.isArray(val)||typeof val!=="object")throw Error("Expected a JSON object.");n.config=val;flowMark();flowInspector();}catch(e){flowMessage(e.message);}}}));box.append(details);
+      box.append(el("h3",{textContent:"Connections"}));
+      const target=el("select",{"aria-label":"Connection target"},[el("option",{value:"",textContent:"Choose target node"})]);
+      flow.nodes.filter(a=>a.id!==n.id).forEach(a=>target.append(el("option",{value:a.id,textContent:a.label})));
+      const route=el("input",{placeholder:"Route: true / false / default / error","aria-label":"Connection route"});
+      box.append(target,route,el("button",{className:"sec",textContent:"Connect",onClick:()=>{if(target.value)flowLink(n.id,target.value,route.value.trim());}}),
+        el("button",{className:"sec",textContent:"Pick target on canvas",onClick:()=>{flowConnect=n.id;flowMessage("Select the destination node on the canvas.");}}));
+      for(const e of flow.edges.filter(e=>e.fromNodeId===n.id||e.toNodeId===n.id)){
+        const a=flow.nodes.find(x=>x.id===e.fromNodeId),b=flow.nodes.find(x=>x.id===e.toNodeId);
+        box.append(el("p",{className:"muted",textContent:(a?.label||"?")+" → "+(b?.label||"?")+" "+(e.conditionLabel||"")},[el("button",{className:"sec",textContent:"Remove link",onClick:()=>{flow.edges=flow.edges.filter(x=>x.id!==e.id);flowMark();flowDraw();flowInspector();}})]));
+      }
+      box.append(el("button",{className:"danger",textContent:"Remove node",onClick:()=>{flow.nodes=flow.nodes.filter(a=>a.id!==n.id);flow.edges=flow.edges.filter(e=>e.fromNodeId!==n.id&&e.toNodeId!==n.id);flowSelected=null;flowMark();flowDraw();flowInspector();}}));
+      if(n.type==="SCHEDULE_TRIGGER"){box.append(el("p",{className:"muted",textContent:"Automatic schedules require a running scheduler. Cloud mode currently supports manual testing only."}));field("Cron schedule",flow.scheduleExpr||"",v=>flow.scheduleExpr=v);}
+    }
+    function flowLock(b){flowBusy=b;for(const id of ["flowSave","flowRun","flowNew","flowDuplicate","flowLayout","flowName","flowStatus"])F(id).disabled=b;F("flowInspector").inert=b;}
+    async function flowSave(){
+      if(!flow)throw Error("Create a workflow first.");
+      flow.name=F("flowName").value.trim()||"Untitled workflow";flow.status=F("flowStatus").value;
+      const trigger=flow.nodes.find(n=>n.type.endsWith("_TRIGGER"));
+      flow.triggerType=trigger?trigger.type.replace("_TRIGGER",""):"MANUAL";
+      const result=await api(flow.id?"/api/workflows/"+flow.id:"/api/workflows",{method:flow.id?"PUT":"POST",body:JSON.stringify(flow)});
+      flow.id=result.workflow.id;flow.version=result.workflow.version;flow.requiresApproval=result.workflow.requiresApproval;flowDirty=false;
+      flowMessage("Saved · version "+flow.version);const items=await api("/api/workflows");flowItems=items.workflows;flowList();
+      return flow.id;
+    }
+    function renderFlowLogs(r){
+      flowResults={};clearEl(F("flowLogs"));
+      F("flowLogs").append(el("strong",{textContent:r.status+" · "+(r.totalDurationMs??0)+" ms"}));
+      if(r.errorSummary)F("flowLogs").append(el("p",{textContent:r.errorSummary}));
+      for(const l of r.logs||[]){
+        flowResults[l.nodeId]=l.status;
+        const line=el("article",{},[el("strong",{textContent:l.label+" · "+l.status+(l.executionMode?" · "+l.executionMode:"")}),el("pre",{className:"out",textContent:l.error||l.outputPreview||"(No output)"})]);F("flowLogs").append(line);
+      }
+      F("flowResult").open=true;flowDraw();
+    }
+    F("flowSearch").addEventListener("input",flowList);F("nodeSearch").addEventListener("input",flowLibrary);
+    F("flowNew").onclick=()=>flowNew();F("flowName").oninput=flowMark;F("flowStatus").onchange=flowMark;
+    ["Conditional routing","AI assistant","Gmail unread count","HTTP → JSON"].forEach(t=>F("flowTemplates").append(el("button",{className:"sec",textContent:t,onClick:()=>flowNew(t)})));
+    F("flowDuplicate").onclick=()=>{if(!flow||flowBusy)return;const w=clone(flow);delete w.id;delete w.version;w.name+=" (copy)";w.status="DRAFT";flowOpen(w);flowMark();};
+    F("flowLayout").onclick=()=>{if(!flow||flowBusy)return;flow.nodes.forEach((n,i)=>n.position={x:45+(i%4)*230,y:70+Math.floor(i/4)*135});flowMark();flowDraw();};
+    F("flowSave").onclick=async()=>{if(flowBusy)return;flowLock(true);try{await flowSave();}catch(e){flowMessage("Save failed: "+e.message);}finally{flowLock(false);}};
+    F("flowRun").onclick=async()=>{if(flowBusy||!flow)return;if(!flow.nodes.length)return flowMessage("Add a node before running.");if(!confirm("Run this workflow now? Live nodes may call external services."))return;flowLock(true);try{const id=flowDirty||!flow.id?await flowSave():flow.id;flowMessage("Running…");const r=await api("/api/workflows/"+id+"/run",{method:"POST",body:"{}"});renderFlowLogs(r);const needs=r.logs?.some(l=>["CONFIG_REQUIRED","CONFIGURATION_REQUIRED","PREVIEW_ONLY"].includes(l.executionMode));flowMessage(r.status+(needs?" · Some nodes require configuration or are preview only.":"")+(r.errorSummary?" · "+r.errorSummary:""));await loadAll();}catch(e){flowMessage("Run failed: "+e.message);}finally{flowLock(false);}};
+    flowLibrary();
+    window.addEventListener("resize",()=>{if(flow&&!F("tab-wf").classList.contains("hide"))flowDraw();});
+    window.addEventListener("beforeunload",e=>{if(flowDirty){e.preventDefault();e.returnValue="";}});
+
   </script>
 </body>
 </html>

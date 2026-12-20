@@ -408,3 +408,21 @@ test("Server restart recovers in-flight RUNNING executions as INTERRUPTED and pr
   const persisted = app.db.prepare("SELECT COUNT(*) AS c FROM workflows WHERE user_id = ?").get(alice.id).c;
   assert.ok(persisted >= 3);
 });
+
+test("Workflow Studio persists graph edits and blocks stale or cross-user updates", async () => {
+  const aliceToken = (await req("POST", "/api/auth/login", { body: { email: "alice@example.com", password: "AlicePassword1!" } })).json.token;
+  const bobToken = (await req("POST", "/api/auth/register", { body: { email: "studio-other@example.com", password: "OtherStudio1!" } })).json.token;
+  const created = await req("POST", "/api/workflows", {token:aliceToken, body:{name:"Studio test",nodes:[{id:"start",type:"MANUAL_TRIGGER",config:{samplePayload:"ok"}}],edges:[]}});
+  assert.equal(created.status,201);
+  const w=created.json.workflow, url="/api/workflows/"+w.id;
+  const edit={...w,name:"Edited Studio",nodes:[{...w.nodes[0],position:{x:55,y:80}},{id:"out",type:"TRANSFORM_JSON",config:{template:"{{start.output}} edited"},position:{x:300,y:80}}],edges:[{id:"link",fromNodeId:"start",toNodeId:"out"}]};
+  assert.equal((await req("PUT",url,{token:bobToken,body:edit})).status,404);
+  const saved=await req("PUT",url,{token:aliceToken,body:edit});
+  assert.equal(saved.status,200);assert.equal(saved.json.workflow.version,2);
+  assert.deepEqual((await req("GET",url,{token:aliceToken})).json.workflow.nodes[1].position,{x:300,y:80});
+  assert.equal((await req("PUT",url,{token:aliceToken,body:edit})).status,409);
+  assert.equal((await req("PUT",url,{token:aliceToken,body:{...saved.json.workflow,edges:[...edit.edges,{id:"cycle",fromNodeId:"out",toNodeId:"start"}]}})).status,400);
+  assert.equal((await req("PUT",url,{token:aliceToken,body:{...saved.json.workflow,edges:[{id:"bad",fromNodeId:"start",toNodeId:"missing"}]}})).status,400);
+  const run=await req("POST",url+"/run",{token:aliceToken,body:{}});
+  assert.equal(run.json.status,"SUCCESS");assert.equal(run.json.logs.find(l=>l.nodeId==="out").outputPreview,"ok edited");
+});
