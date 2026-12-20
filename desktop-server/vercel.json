@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/scheduler/cloud-daily", "schedule": "0 3 * * *" }
+  ]
+}

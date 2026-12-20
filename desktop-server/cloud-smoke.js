@@ -2,7 +2,7 @@
 
 // Operator-only one-time verification. No network endpoint, external service
 // calls, or credential output. Uses the same server route handlers and cloud DB.
-async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false, externalMailTest = null }) {
+async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false, gmailOnly = false, gmailReadOnly = false, externalMailTest = null, studioOnly = false }) {
   if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
   const marker = "cloud_smoke_test:" + id;
   const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
@@ -28,7 +28,31 @@ async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = 
     const login = await call("POST","/api/auth/login",{email,password});
     expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
     token=login.json.token;
-    if (externalMailTest) {
+    if(studioOnly){
+      const created=await call("POST","/api/workflows",{name:"QA — Workflow Studio daily check",status:"DRAFT",triggerType:"SCHEDULE",nodes:[{id:"t",type:"SCHEDULE_TRIGGER",label:"Daily",config:{cloudDaily:true,samplePayload:"ok"},position:{x:60,y:80}}],edges:[]});
+      expect("studioCreated",created.status===201);
+      const w=created.json.workflow;
+      const edited=await call("PUT","/api/workflows/"+w.id,{...w,status:"ACTIVE",nodes:[...w.nodes,{id:"x",type:"TRANSFORM_JSON",label:"Verify",config:{template:"{{t.output}} verified"},position:{x:300,y:80}}],edges:[{id:"e",fromNodeId:"t",toNodeId:"x"}]});
+      expect("studioEditPersisted",edited.status===200&&edited.json.workflow.version===2&&edited.json.workflow.nodes[1].position.x===300);
+      try{
+        const result=await require("./scheduler").tickCloudDaily(app.db,new Date(),{workflowId:w.id});
+        expect("cloudDailyExecuted",result.some(x=>x.workflowId===w.id&&x.outcome==="SUCCESS"));
+        const duplicate=await require("./scheduler").tickCloudDaily(app.db,new Date(),{workflowId:w.id});
+        expect("cloudDailyDeduplicated",duplicate.some(x=>x.workflowId===w.id&&x.outcome==="DUPLICATE_SKIPPED"));
+      }finally{await call("PUT","/api/workflows/"+w.id,{...edited.json.workflow,status:"PAUSED"});}
+      const list=await call("GET","/api/integrations/api-credentials");
+      expect("secureVaultReady",list.status===200&&list.json.configured===true);
+      const credential=await call("POST","/api/integrations/api-credentials",{name:"QA fixture",origin:"https://example.com",token:"not-a-real-credential-fixture"});
+      expect("vaultSaved",credential.status===201);
+      const after=await call("GET","/api/integrations/api-credentials");
+      expect("vaultTokenNotReturned",after.status===200&&after.json.credentials.some(c=>c.id===credential.json.credential.id)&&!JSON.stringify(after.json).includes("not-a-real-credential-fixture"));
+      await call("DELETE","/api/integrations/api-credentials/"+credential.json.credential.id);
+      const web=await call("POST","/api/workflows",{name:"QA — Public website extraction",nodes:[{id:"t",type:"MANUAL_TRIGGER",config:{}},{id:"web",type:"WEB_PAGE_EXTRACT",config:{url:"https://example.com/"}}],edges:[{id:"e",fromNodeId:"t",toNodeId:"web"}]});
+      expect("websiteCreated",web.status===201);
+      const run=await call("POST","/api/workflows/"+web.json.workflow.id+"/run",{});
+      expect("websiteExtractionLive",run.status===200&&run.json.status==="SUCCESS"&&run.json.logs.some(l=>l.nodeId==="web"&&/Example Domain/i.test(l.outputPreview)));
+      passed=true;
+    } else if (externalMailTest) {
       // Operator supplies a specific, time-limited, approved test message.
       expect("mailOwnerMatched",email.trim().toLowerCase()===(process.env.GMAIL_BRIDGE_OWNER||"").trim().toLowerCase());
       expect("approvalFresh",Number.isSafeInteger(externalMailTest.expiresAt)&&Date.now()<externalMailTest.expiresAt);

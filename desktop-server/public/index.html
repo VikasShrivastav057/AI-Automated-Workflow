@@ -169,6 +169,18 @@
         <p id="websiteMsg" role="status" class="muted"></p>
         <pre class="out hide" id="websiteOutput"></pre>
       </div>
+      <div class="card" style="margin-top:12px">
+        <h2>Authenticated API connections</h2>
+        <p class="muted">Connect an HTTPS service using its bearer token. Tokens are encrypted server-side, restricted to the selected origin, and excluded from workflow exports and backups.</p>
+        <div class="grid">
+          <label>Connection name<input id="apiCredentialName" placeholder="My API"></label>
+          <label>HTTPS API origin<input id="apiCredentialOrigin" type="url" placeholder="https://api.example.com"></label>
+          <label>Bearer token<input id="apiCredentialToken" type="password" autocomplete="new-password" placeholder="Service-specific access token"></label>
+        </div>
+        <button id="apiCredentialSave" style="margin-top:10px">Save secure connection</button>
+        <p id="apiCredentialMessage" class="muted" role="status"></p>
+        <div id="apiCredentialList"></div>
+      </div>
     </section>
 
     <section id="tab-providers" class="hide">
@@ -665,7 +677,7 @@
       show(b.dataset.tab);
       if (b.dataset.tab === "wf") flowDraw();
       if (b.dataset.tab === "providers") loadProviders(false).catch(() => {});
-      if (b.dataset.tab === "integrations") loadGmail();
+      if (b.dataset.tab === "integrations") {loadGmail();loadApiCredentials();}
     }));
     async function loadGmail() {
       const status=document.getElementById("gmailStatus");
@@ -877,10 +889,12 @@
     const catalog = [
       ["MANUAL_TRIGGER","Manual","Trigger",{samplePayload:"Hello AIFlow"}],
       ["WEBHOOK_TRIGGER","Webhook","Trigger",{samplePayload:"{}"}],
-      ["SCHEDULE_TRIGGER","Schedule","Desktop scheduler",{samplePayload:"{}"}],
+      ["SCHEDULE_TRIGGER","Schedule","Daily cloud / desktop",{samplePayload:"{}",cloudDaily:false}],
       ["API_TRIGGER","API","Trigger",{samplePayload:"{}"}],
       ["GMAIL_TRIGGER","Gmail trigger","Preview only",{samplePayload:"{}"}],
       ["HTTP_REQUEST","HTTP request","Integration",{url:"https://example.com",method:"GET",headers:{}}],
+      ["WEB_PAGE_EXTRACT","Website extract","Public HTML / text",{url:"https://example.com/"}],
+      ["AUTH_API_REQUEST","Authenticated API","Secure connection",{url:"",method:"GET",credentialId:"",body:""}],
       ["GMAIL_SEARCH","Gmail search","Integration · count only",{query:"is:unread",limit:5}],
       ["GMAIL_SEND","Gmail send","Approval · supported recipients",{to:"",subject:"",body:""}],
       ["GROQ_PROMPT","Groq AI","AI",{prompt:"Summarize the input: {{last}}",maxTokens:256}],
@@ -893,6 +907,7 @@
       ["APPROVAL_GATE","Approval","Logic",{}],
       ["SUB_WORKFLOW","Call workflow","Logic",{targetWorkflowId:""}]
     ];
+    let apiCredentials=[];
     let flow=null, flowItems=[], flowSelected=null, flowDirty=false,flowBusy=false,flowConnect=null, flowResults={};
     const clone = x => JSON.parse(JSON.stringify(x));
     const uid = () => "n_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);
@@ -919,7 +934,8 @@
       const w={name:template==="blank"?"Untitled workflow":template,status:"DRAFT",triggerType:"MANUAL",requiresApproval:true,nodes:[],edges:[]};
       function add(type,config){const c=cat(type);const n={id:uid(),type,label:c[1],config:config||clone(c[3]),position:{x:45+w.nodes.length*230,y:95}};w.nodes.push(n);return n;}
       function link(a,b,route){w.edges.push({id:uid(),fromNodeId:a.id,toNodeId:b.id,conditionLabel:route||""});}
-      const t=add("MANUAL_TRIGGER",{samplePayload:"ok"});
+      const t=template==="Daily website monitor"?add("SCHEDULE_TRIGGER",{samplePayload:"{}",cloudDaily:false}):add("MANUAL_TRIGGER",{samplePayload:"ok"});
+      if(template==="Daily website monitor"){link(t,add("WEB_PAGE_EXTRACT"));}
       if(template==="AI assistant"){const a=add("GROQ_PROMPT",{prompt:"Write one short greeting."});link(t,a);}
       if(template==="Gmail unread count"){link(t,add("GMAIL_SEARCH"));}
       if(template==="HTTP → JSON"){link(t,add("HTTP_REQUEST",{url:"https://api.github.com/",method:"GET"}));link(w.nodes[1],add("JSON_PARSE",{extractPath:"current_user_url"}));}
@@ -934,6 +950,8 @@
     }
     function flowAdd(c){
       if(!flow||flowBusy)return;
+      const prior=c[0].endsWith("_TRIGGER")&&flow.nodes.find(n=>n.type.endsWith("_TRIGGER"));
+      if(prior){if(!confirm("Replace the existing trigger and keep its connections?"))return;prior.type=c[0];prior.label=c[1];prior.config=clone(c[3]);flowSelected=prior.id;flowMark();flowDraw();flowInspector();return;}
       if(flow.nodes.length>=100)return flowMessage("Maximum 100 nodes.");
       let i=flow.nodes.length;
       const n={id:uid(),label:c[1],type:c[0],config:clone(c[3]),position:{x:48+(i%4)*230,y:70+Math.floor(i/4)*135}};
@@ -998,7 +1016,7 @@
       const keys=new Set([...Object.keys(cat(n.type)?.[3]||{}),...Object.keys(n.config)]);
       for(const key of keys){
         const original=n.config[key]??cat(n.type)?.[3]?.[key]??"";
-        if(typeof original==="object"||typeof original==="boolean")continue;
+        if(typeof original==="object"||typeof original==="boolean"||key==="credentialId")continue;
         field(key,original,v=>{n.config[key]=typeof original==="number"?(Number(v)||0):v;},["template","prompt","body","samplePayload","source","systemPrompt"].includes(key));
       }
       const details=el("details",{},[el("summary",{textContent:"Advanced JSON configuration"})]);
@@ -1015,7 +1033,21 @@
         box.append(el("p",{className:"muted",textContent:(a?.label||"?")+" → "+(b?.label||"?")+" "+(e.conditionLabel||"")},[el("button",{className:"sec",textContent:"Remove link",onClick:()=>{flow.edges=flow.edges.filter(x=>x.id!==e.id);flowMark();flowDraw();flowInspector();}})]));
       }
       box.append(el("button",{className:"danger",textContent:"Remove node",onClick:()=>{flow.nodes=flow.nodes.filter(a=>a.id!==n.id);flow.edges=flow.edges.filter(e=>e.fromNodeId!==n.id&&e.toNodeId!==n.id);flowSelected=null;flowMark();flowDraw();flowInspector();}}));
-      if(n.type==="SCHEDULE_TRIGGER"){box.append(el("p",{className:"muted",textContent:"Automatic schedules require a running scheduler. Cloud mode currently supports manual testing only."}));field("Cron schedule",flow.scheduleExpr||"",v=>flow.scheduleExpr=v);}
+      if(n.type==="SCHEDULE_TRIGGER"){
+        box.append(el("p",{className:"muted",textContent:"Cloud free plan: daily around 03:00 UTC (08:30 IST), up to 3 eligible workflows per day. Activate only read-only workflows; exact time is not guaranteed. Desktop can use its own cron expression."}));
+        const enabled=el("input",{type:"checkbox"});enabled.checked=n.config.cloudDaily===true;enabled.onchange=()=>{n.config.cloudDaily=enabled.checked;flowMark();};
+        box.append(el("label",{className:"inline",textContent:"Enable daily cloud run"},[enabled]));
+        field("Desktop cron (optional)",flow.scheduleExpr||"",v=>flow.scheduleExpr=v);
+      }
+      if(n.type==="WEB_PAGE_EXTRACT")box.append(el("p",{className:"muted",textContent:"Fetches public HTML/text and extracts title, text and links. It does not execute JavaScript or sign in to websites."}));
+      if(n.type==="AUTH_API_REQUEST"){
+        const select=el("select",{"aria-label":"Saved API connection"},[el("option",{value:"",textContent:"Select connection"})]);
+        box.append(el("label",{textContent:"Saved API connection"},[select]));
+        api("/api/integrations/api-credentials").then(r=>{apiCredentials=r.credentials;for(const c of apiCredentials)select.append(el("option",{value:c.id,textContent:c.name+" · "+c.origin}));select.value=n.config.credentialId||"";}).catch(e=>flowMessage(e.message));
+        select.onchange=()=>{n.config.credentialId=select.value;flowMark();};
+        box.append(el("p",{className:"muted",textContent:"Create a connection in Integrations. The token is only sent to its saved origin. Scheduled API requests are GET/HEAD only."}));
+      }
+
     }
     function flowLock(b){flowBusy=b;for(const id of ["flowSave","flowRun","flowNew","flowDuplicate","flowLayout","flowName","flowStatus"])F(id).disabled=b;F("flowInspector").inert=b;}
     async function flowSave(){
@@ -1023,6 +1055,9 @@
       flow.name=F("flowName").value.trim()||"Untitled workflow";flow.status=F("flowStatus").value;
       const trigger=flow.nodes.find(n=>n.type.endsWith("_TRIGGER"));
       flow.triggerType=trigger?trigger.type.replace("_TRIGGER",""):"MANUAL";
+      if(trigger?.config?.cloudDaily&&flow.status==="ACTIVE"&&flow.nodes.some(n=>!["SCHEDULE_TRIGGER","MANUAL_TRIGGER","TRANSFORM_JSON","JSON_PARSE","IF_CONDITION","SWITCH","LOOP","WEB_PAGE_EXTRACT","AUTH_API_REQUEST","GMAIL_SEARCH","GROQ_PROMPT","AI_PROMPT"].includes(n.type)||(n.type==="AUTH_API_REQUEST"&&!["GET","HEAD"].includes(String(n.config?.method||"GET").toUpperCase()))))throw Error("Daily cloud automation allows read-only and data-processing nodes only.");
+      if(trigger?.config?.cloudDaily&&flow.nodes.length>10)throw Error("Daily cloud automation supports up to 10 nodes.");
+
       const result=await api(flow.id?"/api/workflows/"+flow.id:"/api/workflows",{method:flow.id?"PUT":"POST",body:JSON.stringify(flow)});
       flow.id=result.workflow.id;flow.version=result.workflow.version;flow.requiresApproval=result.workflow.requiresApproval;flowDirty=false;
       flowMessage("Saved · version "+flow.version);const items=await api("/api/workflows");flowItems=items.workflows;flowList();
@@ -1040,11 +1075,25 @@
     }
     F("flowSearch").addEventListener("input",flowList);F("nodeSearch").addEventListener("input",flowLibrary);
     F("flowNew").onclick=()=>flowNew();F("flowName").oninput=flowMark;F("flowStatus").onchange=flowMark;
-    ["Conditional routing","AI assistant","Gmail unread count","HTTP → JSON"].forEach(t=>F("flowTemplates").append(el("button",{className:"sec",textContent:t,onClick:()=>flowNew(t)})));
+    ["Conditional routing","AI assistant","Gmail unread count","HTTP → JSON","Daily website monitor"].forEach(t=>F("flowTemplates").append(el("button",{className:"sec",textContent:t,onClick:()=>flowNew(t)})));
     F("flowDuplicate").onclick=()=>{if(!flow||flowBusy)return;const w=clone(flow);delete w.id;delete w.version;w.name+=" (copy)";w.status="DRAFT";flowOpen(w);flowMark();};
     F("flowLayout").onclick=()=>{if(!flow||flowBusy)return;flow.nodes.forEach((n,i)=>n.position={x:45+(i%4)*230,y:70+Math.floor(i/4)*135});flowMark();flowDraw();};
     F("flowSave").onclick=async()=>{if(flowBusy)return;flowLock(true);try{await flowSave();}catch(e){flowMessage("Save failed: "+e.message);}finally{flowLock(false);}};
     F("flowRun").onclick=async()=>{if(flowBusy||!flow)return;if(!flow.nodes.length)return flowMessage("Add a node before running.");if(!confirm("Run this workflow now? Live nodes may call external services."))return;flowLock(true);try{const id=flowDirty||!flow.id?await flowSave():flow.id;flowMessage("Running…");const r=await api("/api/workflows/"+id+"/run",{method:"POST",body:"{}"});renderFlowLogs(r);const needs=r.logs?.some(l=>["CONFIG_REQUIRED","CONFIGURATION_REQUIRED","PREVIEW_ONLY"].includes(l.executionMode));flowMessage(r.status+(needs?" · Some nodes require configuration or are preview only.":"")+(r.errorSummary?" · "+r.errorSummary:""));await loadAll();}catch(e){flowMessage("Run failed: "+e.message);}finally{flowLock(false);}};
+    async function loadApiCredentials(){
+      try{
+        const r=await api("/api/integrations/api-credentials");apiCredentials=r.credentials||[];
+        F("apiCredentialSave").disabled=!r.configured;F("apiCredentialMessage").textContent=r.configured?"": "Secure credential storage requires server configuration.";
+        clearEl(F("apiCredentialList"));
+        for(const c of apiCredentials)F("apiCredentialList").append(el("div",{className:"row-between",style:"border-top:1px solid var(--border);padding:8px 0"},[
+          el("span",{textContent:c.name+" · "+c.origin}),el("button",{className:"sec",textContent:"Remove connection",onClick:async()=>{if(!confirm("Remove this API connection? Workflows using it will require a new connection."))return;try{await api("/api/integrations/api-credentials/"+c.id,{method:"DELETE"});await loadApiCredentials();}catch(e){F("apiCredentialMessage").textContent=e.message;}}})]));
+      }catch(e){F("apiCredentialMessage").textContent=e.message;}
+    }
+    F("apiCredentialSave").onclick=async()=>{
+      F("apiCredentialSave").disabled=true;
+      try{await api("/api/integrations/api-credentials",{method:"POST",body:JSON.stringify({name:F("apiCredentialName").value,origin:F("apiCredentialOrigin").value,token:F("apiCredentialToken").value})});F("apiCredentialToken").value="";F("apiCredentialName").value="";await loadApiCredentials();F("apiCredentialMessage").textContent="Connection saved securely.";}
+      catch(e){F("apiCredentialMessage").textContent=e.message;}finally{F("apiCredentialToken").value="";F("apiCredentialSave").disabled=false;}
+    };
     flowLibrary();
     window.addEventListener("resize",()=>{if(flow&&!F("tab-wf").classList.contains("hide"))flowDraw();});
     window.addEventListener("beforeunload",e=>{if(flowDirty){e.preventDefault();e.returnValue="";}});

@@ -108,6 +108,15 @@ const SCHEMA_SQL = `
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS api_credentials (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      token_encrypted TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS gmail_oauth_states (
       state_hash TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

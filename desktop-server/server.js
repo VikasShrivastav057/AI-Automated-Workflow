@@ -13,7 +13,7 @@ const {
   verifyWebhookSignature, redactSecrets,
 } = require("./security");
 const { runWorkflowExecution, topologicalSort } = require("./engine");
-const { tickScheduler } = require("./scheduler");
+const { tickScheduler, tickCloudDaily } = require("./scheduler");
 const { callGroq, DEFAULT_GROQ_MODEL } = require("./adapters/groq");
 const {
   getProviderConfig,
@@ -363,6 +363,28 @@ function createAiflowServer(opts = {}) {
           return sendJson(res,400,{ok:false,error:"Gmail connection failed or was cancelled. Reconnect from AIFlow."},corsOrigin);
         }
       }
+      if (pathname === "/api/integrations/api-credentials" && req.method === "GET") {
+        const user=await requireAuth(req,res,corsOrigin); if(!user)return;
+        const credentials=await db.prepare("SELECT id,name,origin,updated_at FROM api_credentials WHERE user_id=? ORDER BY updated_at DESC").all(user.id);
+        return sendJson(res,200,{credentials,configured:/^[a-f0-9]{64}$/i.test(process.env.AIFLOW_CONNECTOR_KEY||"")},corsOrigin);
+      }
+      if (pathname === "/api/integrations/api-credentials" && req.method === "POST") {
+        const user=await requireAuth(req,res,corsOrigin); if(!user)return;
+        const b=await readJsonBody(req), name=String(b.name||"").trim().slice(0,80), token=String(b.token||"");
+        if(!name||token.length<8||token.length>8192||/[^\x21-\x7e]/.test(token))return sendJson(res,400,{error:"Name and a valid bearer token are required."},corsOrigin);
+        const {originOf,seal}=require("./adapters/web-api");
+        let origin,encrypted;const id="cred_"+generateToken(10);
+        try{origin=originOf(String(b.origin||""));encrypted=seal(token,id,user.id);}catch(e){return sendJson(res,400,{error:e.message},corsOrigin);}
+        await db.prepare("INSERT INTO api_credentials(id,user_id,name,origin,token_encrypted,updated_at) VALUES(?,?,?,?,?,?)").run(id,user.id,name,origin,encrypted,Date.now());
+        return sendJson(res,201,{credential:{id,name,origin}},corsOrigin);
+      }
+      const credentialMatch=pathname.match(/^\/api\/integrations\/api-credentials\/([A-Za-z0-9_-]+)$/);
+      if(credentialMatch&&req.method==="DELETE"){
+        const user=await requireAuth(req,res,corsOrigin);if(!user)return;
+        const result=await db.prepare("DELETE FROM api_credentials WHERE id=? AND user_id=?").run(credentialMatch[1],user.id);
+        return sendJson(res,result.changes?200:404,result.changes?{ok:true}:{error:"Credential not found."},corsOrigin);
+      }
+
       if (pathname === "/api/integrations/gmail" && req.method === "GET") {
         const user = await requireAuth(req,res,corsOrigin); if (!user) return;
         return sendJson(res,200,await require("./adapters/gmail").status(db,user.id),corsOrigin);
@@ -678,6 +700,7 @@ function createAiflowServer(opts = {}) {
         const triggerType = String(body.triggerType || "MANUAL").toUpperCase();
         const webhookSecret = triggerType === "WEBHOOK" ? (body.webhookSecret || generateToken(16)) : null;
         const status = ["DRAFT", "ACTIVE", "PAUSED"].includes(body.status) ? body.status : "DRAFT";
+        if(opts.cloud&&status==="ACTIVE"&&nodes.some(n=>n.type==="SCHEDULE_TRIGGER"&&n.config?.cloudDaily===true)&&(!require("./scheduler").dailyEligible({nodes_json:JSON.stringify(nodes)})||triggerType!=="SCHEDULE"))return sendJson(res,400,{error:"Cloud daily workflow must use a schedule trigger and only eligible read-only nodes (max 10)."},corsOrigin);
         const policy = ["SKIP", "RUN_ON_RESUME", "ALERT"].includes(body.missedRunPolicy) ? body.missedRunPolicy : "SKIP";
         (await db.prepare(
           `INSERT INTO workflows (id, user_id, name, description, status, trigger_type, schedule_expr, schedule_timezone, missed_run_policy, webhook_secret, requires_approval, nodes_json, edges_json, version, created_at, updated_at)
@@ -715,6 +738,7 @@ function createAiflowServer(opts = {}) {
         const triggerType = String(body.triggerType || row.trigger_type).toUpperCase();
         if (!["MANUAL", "WEBHOOK", "SCHEDULE", "API", "GMAIL"].includes(triggerType)) return sendJson(res, 400, { error: "Invalid trigger." }, corsOrigin);
         const status = ["DRAFT", "ACTIVE", "PAUSED"].includes(body.status) ? body.status : row.status;
+        if(opts.cloud&&status==="ACTIVE"&&body.nodes.some(n=>n.type==="SCHEDULE_TRIGGER"&&n.config?.cloudDaily===true)&&(!require("./scheduler").dailyEligible({nodes_json:JSON.stringify(body.nodes)})||triggerType!=="SCHEDULE"))return sendJson(res,400,{error:"Cloud daily workflow must use a schedule trigger and only eligible read-only nodes (max 10)."},corsOrigin);
         const secret = triggerType === "WEBHOOK" ? (row.webhook_secret || generateToken(16)) : row.webhook_secret;
         const updated = await db.prepare(
           "UPDATE workflows SET name=?, description=?, status=?, trigger_type=?, schedule_expr=?, schedule_timezone=?, webhook_secret=?, requires_approval=?, nodes_json=?, edges_json=?, version=version+1, updated_at=? WHERE id=? AND user_id=? AND version=? AND NOT EXISTS (SELECT 1 FROM executions WHERE workflow_id=? AND status IN ('RUNNING','AWAITING_APPROVAL'))"
@@ -805,6 +829,17 @@ function createAiflowServer(opts = {}) {
       }
 
       // ── Scheduler Status & Tick ───────────────────────────────────
+      if (pathname === "/api/scheduler/cloud-daily" && req.method === "GET") {
+        const expected=process.env.CRON_SECRET||"";
+        const received=String(req.headers.authorization||"");
+        const receivedBytes=Buffer.from(received),expectedBytes=Buffer.from("Bearer "+expected);
+        const authorized=expected.length>=16 && receivedBytes.length===expectedBytes.length &&
+          crypto.timingSafeEqual(receivedBytes,expectedBytes);
+        if(!opts.cloud||!authorized)return sendJson(res,401,{error:"Scheduler authorization required."},corsOrigin);
+        const outcomes=await tickCloudDaily(db,new Date(),{activeControllers});
+        return sendJson(res,200,{ok:true,processed:outcomes.length},corsOrigin);
+      }
+
       if (pathname === "/api/scheduler/status" && req.method === "GET") {
         const user = (await requireAuth(req, res, corsOrigin));
         if (!user) return;
@@ -1180,6 +1215,10 @@ async function cloudHandler(req, res) {
       cloudAppPromise = require("./cloud-db").openCloudDatabase()
         .then(async ({db, adminBoot}) => {
           const app = createAiflowServer({ db, adminBoot, cloud: true, allowLocalMock: false, allowedOrigins: "" });
+          if (process.env.AIFLOW_CLOUD_STUDIO_SMOKE_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
+            try{await require("./cloud-smoke").runCloudSmokeTest(app,{id:process.env.AIFLOW_CLOUD_STUDIO_SMOKE_ID,email:adminBoot.email,password:process.env.AIFLOW_ADMIN_PASSWORD,studioOnly:true});}
+            catch{console.warn("AIFlow studio smoke could not complete.");}
+          }
           if (process.env.AIFLOW_CLOUD_SMOKE_TEST_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
             try {
               await require("./cloud-smoke").runCloudSmokeTest(app, {

@@ -186,6 +186,12 @@ async function executeNode(node, ctx, lastOutput, opts) {
     case "FAIL_TEST":
       return { isSuccess: false, inputPreview: cfg.reason || "Intentional failure", outputPreview: "", error: cfg.reason || "Simulated branch failure" };
 
+    case "WEB_PAGE_EXTRACT":
+    case "AUTH_API_REQUEST": {
+      const r=await require("./adapters/web-api").runWebNode({db,userId,type:node.type,config:cfg,interpolate:v=>interpolate(v,ctx,lastOutput)});
+      return {isSuccess:r.ok,inputPreview:node.type,outputPreview:r.text||"",error:r.error||"",executionMode:r.mode,fields:{output:r.text||"",body:r.text||"",status:String(r.status||0)}};
+    }
+
     case "HTTP_REQUEST": {
       const url = interpolate(cfg.url || "", ctx, lastOutput);
       const check = await validateOutboundUrl(url, { allowLocalMock });

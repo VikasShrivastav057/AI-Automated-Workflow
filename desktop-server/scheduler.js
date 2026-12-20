@@ -117,4 +117,33 @@ async function tickScheduler(db, nowDate = new Date(), options = {}) {
   return results;
 }
 
-module.exports = { formatSlotKey, matchesCron, tickScheduler };
+// Hobby-hosted daily runner: opt-in only, bounded and idempotent. No
+// existing desktop schedules are activated by the deployment.
+function dailyEligible(wf) {
+  try {
+    const nodes=JSON.parse(wf.nodes_json||"[]");
+    const safe=new Set(["SCHEDULE_TRIGGER","MANUAL_TRIGGER","TRANSFORM_JSON","JSON_PARSE","IF_CONDITION","SWITCH","LOOP","WEB_PAGE_EXTRACT","AUTH_API_REQUEST","GMAIL_SEARCH","GROQ_PROMPT","AI_PROMPT"]);
+    return nodes.length>0 && nodes.length<=10 && nodes.some(n=>n.type==="SCHEDULE_TRIGGER"&&n.config?.cloudDaily===true)
+      && nodes.every(n=>safe.has(n.type)&&(n.type!=="AUTH_API_REQUEST"||["GET","HEAD"].includes(String(n.config?.method||"GET").toUpperCase())));
+  } catch {return false;}
+}
+async function tickCloudDaily(db,nowDate=new Date(),options={}) {
+  const slotKey="daily:"+nowDate.toISOString().slice(0,10);
+  const workflows=await db.prepare("SELECT w.* FROM workflows w JOIN users u ON u.id=w.user_id WHERE w.status='ACTIVE' AND w.trigger_type='SCHEDULE' AND u.status='ACTIVE' ORDER BY w.last_scheduled_slot ASC,w.id ASC").all();
+  const results=[];
+  // A short, predictable batch avoids exhausting a free serverless invocation.
+  for(const wf of workflows.filter(w=>!options.workflowId||w.id===options.workflowId)) {
+    if(!dailyEligible(wf))continue;
+    if(results.filter(r=>r.outcome!=="DUPLICATE_SKIPPED").length>=3)break;
+    const claim=await db.prepare("INSERT OR IGNORE INTO scheduler_runs(workflow_id,slot_key,outcome,recorded_at) VALUES(?,?,'RUNNING',?)").run(wf.id,slotKey,Date.now());
+    if(!claim.changes){results.push({workflowId:wf.id,outcome:"DUPLICATE_SKIPPED",slotKey});continue;}
+    let run;
+    try{run=await runWorkflowExecution(db,wf,{mode:"SCHEDULED",triggerSummary:"Daily cloud schedule "+slotKey,idempotencyKey:"cloud_"+wf.id+"_"+slotKey,allowLocalMock:false,activeControllers:options.activeControllers});}
+    catch{run={status:"FAILED",executionId:null};}
+    await db.prepare("UPDATE scheduler_runs SET execution_id=?,outcome=? WHERE workflow_id=? AND slot_key=?").run(run.executionId,run.status,wf.id,slotKey);
+    await db.prepare("UPDATE workflows SET last_scheduled_slot=? WHERE id=?").run(slotKey,wf.id);
+    results.push({workflowId:wf.id,outcome:run.status,slotKey,executionId:run.executionId});
+  }
+  return results;
+}
+module.exports = { formatSlotKey, matchesCron, tickScheduler, tickCloudDaily, dailyEligible };
