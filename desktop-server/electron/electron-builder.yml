@@ -1,0 +1,27 @@
+appId: com.aistudio.aiflow.desktop
+productName: AIFlow Desktop
+directories:
+  output: dist
+files:
+  - main.js
+  - "../server.js"
+  - "../db.js"
+  - "../engine.js"
+  - "../scheduler.js"
+  - "../security.js"
+  - "../adapters/**"
+  - "../public/**"
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  # Preserve user SQLite DB, workflows, execution logs, and backups on uninstall/upgrade
+  deleteAppDataOnUninstall: false
+mac:
+  target: dmg
+  category: public.app-category.productivity
+linux:
+  target: AppImage
+  category: Utility

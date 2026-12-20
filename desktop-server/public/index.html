@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIFlow V3 — Desktop Control Plane</title>
+  <style>
+    :root { --bg: #0b101b; --card: #121a2b; --border: #24304a; --fg: #f1f5f9; --muted: #94a3b8; --accent: #6366f1; --ok: #10b981; --warn: #f59e0b; --err: #f43f5e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.45; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border); background: #0e1525; }
+    header h1 { margin: 0; font-size: 1.15rem; }
+    .badge { font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: rgba(99,102,241,0.2); color: #a5b4fc; border: 1px solid rgba(99,102,241,0.4); }
+    .pill { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+    .pill.ok { color: var(--ok); border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.12); }
+    .pill.warn { color: var(--warn); border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.12); }
+    .pill.err { color: var(--err); border-color: rgba(244,63,94,0.45); background: rgba(244,63,94,0.12); }
+    main { max-width: 1120px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    input, select, textarea, button { font: inherit; color: var(--fg); }
+    input, select, textarea { width: 100%; background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; margin-top: 6px; }
+    button { background: var(--accent); border: none; border-radius: 8px; padding: 9px 14px; cursor: pointer; font-weight: 600; min-height: 40px; }
+    button.sec { background: transparent; border: 1px solid var(--border); }
+    button.danger { background: var(--err); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .hide { display: none; }
+    .row-between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    pre.out { background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 10px; white-space: pre-wrap; font-size: 0.82rem; max-height: 240px; overflow: auto; }
+    label.inline { display: inline-flex; align-items: center; gap: 8px; width: auto; cursor: pointer; }
+    label.inline input { width: auto; margin: 0; }
+    @media (max-width: 600px) { main { padding: 12px; } th:nth-child(3), td:nth-child(3) { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>AIFlow V3 Desktop Console <span class="badge">SQLite Local Host</span></h1></div>
+    <nav id="nav" class="hide">
+      <button class="sec" data-tab="dash">Dashboard</button>
+      <button class="sec" data-tab="providers">AI Providers</button>
+      <button class="sec" data-tab="wf">Workflows</button>
+      <button class="sec" data-tab="exec">Executions</button>
+      <button class="sec" data-tab="bk">Backups</button>
+      <button class="sec hide" id="adminBtn" data-tab="admin">Super Admin</button>
+      <button class="danger" id="logoutBtn">Sign Out</button>
+    </nav>
+  </header>
+  <main>
+    <section id="authCard" class="card" style="max-width:460px;margin:24px auto;">
+      <h2>Sign in to Desktop Backend</h2>
+      <p class="muted">Zero hardcoded passwords. Session tokens stay strictly in memory. Storage: <strong>desktop-local SQLite</strong> (separate from Android Keystore &amp; cloud Firestore).</p>
+      <label>Email<input id="email" type="email" placeholder="you@example.com" autocomplete="username" /></label>
+      <label style="display:block;margin-top:10px;">Password<input id="password" type="password" placeholder="••••••••" autocomplete="current-password" /></label>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button id="loginBtn" style="flex:1;">Sign In</button>
+        <button id="regBtn" class="sec" style="flex:1;">Register</button>
+      </div>
+      <p id="authMsg" class="muted" style="margin-top:10px;"></p>
+    </section>
+
+    <section id="tab-dash" class="hide">
+      <div class="grid" id="healthGrid"></div>
+      <div class="card" style="margin-top:12px;">
+        <h3>Storage Separation</h3>
+        <ul class="muted" id="storageList"></ul>
+      </div>
+    </section>
+
+    <section id="tab-providers" class="hide">
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <h2 style="margin:0;">Multi-Provider AI Management</h2>
+            <p class="muted" style="margin:4px 0 0;">Real status &amp; telemetry. API keys remain server-side. Auto-switching is disabled unless explicitly configured.</p>
+          </div>
+          <button class="sec" id="probeBtn">Probe Live Groq Status</button>
+        </div>
+        <div class="grid" id="providerCards" style="margin-top:14px;"></div>
+      </div>
+
+      <div class="card hide" id="providerAdminCard" style="margin-top:12px;">
+        <h3 style="margin-top:0;">Super Admin Provider Routing Controls</h3>
+        <div class="grid">
+          <label>Default Provider
+            <select id="cfgDefaultProvider"><option value="GROQ">GROQ</option><option value="GEMINI">GEMINI</option></select>
+          </label>
+          <label>Groq Default Model (from live /models)
+            <select id="cfgGroqModel"></select>
+          </label>
+          <label>Gemini Model (preserved Android config)
+            <select id="cfgGeminiModel">
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;margin-top:12px;">
+          <label class="inline"><input type="checkbox" id="cfgGroqEnabled" /> Enable Groq</label>
+          <label class="inline"><input type="checkbox" id="cfgGeminiEnabled" /> Enable Gemini</label>
+          <button id="saveProviderCfgBtn">Save Admin Config</button>
+          <button class="sec" id="refreshModelsBtn">Refresh Groq Models</button>
+        </div>
+        <p id="providerCfgMsg" class="muted" style="margin-top:8px;"></p>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <h3 style="margin-top:0;">Test Explicit Provider Routing</h3>
+        <div class="grid">
+          <label>Route Via Provider
+            <select id="routeProvider"><option value="GROQ">GROQ (Server API)</option><option value="GEMINI">GEMINI (Android Firebase AI Logic)</option></select>
+          </label>
+          <label>Agent (Optional)
+            <select id="routeAgent"><option value="">No specific agent</option></select>
+          </label>
+          <label>Max Tokens
+            <input id="routeMaxTokens" type="number" min="16" max="2048" value="256" />
+          </label>
+        </div>
+        <label style="display:block;margin-top:10px;">Prompt
+          <textarea id="routePrompt" rows="2" placeholder="Reply with one short sentence confirming connectivity."></textarea>
+        </label>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button id="routeSendBtn">Send Routed Request</button>
+          <button class="sec" id="createGroqAgentBtn">+ Create Groq Agent</button>
+          <button class="sec" id="createGeminiAgentBtn">+ Create Gemini Agent</button>
+        </div>
+        <pre id="routeOut" class="out hide" style="margin-top:10px;"></pre>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <div class="row-between">
+          <h3 style="margin:0;">Real AI Usage Analytics</h3>
+          <label class="inline hide" id="analyticsScopeWrap"><input type="checkbox" id="analyticsAllUsers" /> All Users (Super Admin)</label>
+        </div>
+        <div class="grid" id="analyticsKpis" style="margin-top:12px;"></div>
+        <h4 style="margin:14px 0 6px;">Provider Performance</h4>
+        <table><thead><tr><th>Provider</th><th>Requests</th><th>OK / Fail</th><th>Tokens (P/C)</th><th>Avg Latency</th></tr></thead><tbody id="analyticsProvidersBody"></tbody></table>
+        <h4 style="margin:14px 0 6px;">Recent Usage History</h4>
+        <table><thead><tr><th>Time</th><th>Provider / Model</th><th>Status</th><th>Tokens</th><th>Latency</th></tr></thead><tbody id="analyticsHistoryBody"></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-wf" class="card hide">
+      <h2>Workflows</h2>
+      <div style="display:grid;gap:8px;max-width:520px;margin-bottom:14px;">
+        <input id="wfName" placeholder="Workflow Name" />
+        <select id="wfTrigger"><option>MANUAL</option><option>WEBHOOK</option><option>SCHEDULE</option></select>
+        <button id="createWfBtn">Create Branching Starter Workflow</button>
+      </div>
+      <table><thead><tr><th>Name</th><th>Trigger</th><th>Status</th><th>Action</th></tr></thead><tbody id="wfBody"></tbody></table>
+    </section>
+
+    <section id="tab-exec" class="card hide">
+      <h2>Execution History</h2>
+      <table><thead><tr><th>Workflow</th><th>Mode</th><th>Status</th><th>Duration</th></tr></thead><tbody id="execBody"></tbody></table>
+    </section>
+
+    <section id="tab-bk" class="card hide">
+      <h2>Verified Local Backups (SHA-256)</h2>
+      <button id="createBkBtn">Create Snapshot</button>
+      <p id="bkMsg" class="muted"></p>
+      <table><thead><tr><th>File</th><th>SHA-256</th><th>Items</th><th>Restore</th></tr></thead><tbody id="bkBody"></tbody></table>
+    </section>
+
+    <section id="tab-admin" class="card hide">
+      <h2>Super Admin Control Plane (Server-Enforced)</h2>
+      <p class="muted">Cross-user visibility requires signed <code>SUPER_ADMIN</code> session on the backend.</p>
+      <h3>Users</h3>
+      <table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Toggle</th></tr></thead><tbody id="admUsersBody"></tbody></table>
+      <h3 style="margin-top:18px;">Recent Audit Logs</h3>
+      <table><thead><tr><th>Action</th><th>Actor</th><th>Target</th><th>Summary</th></tr></thead><tbody id="admLogsBody"></tbody></table>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    // Session bearer token kept strictly in memory (never persisted in localStorage).
+    let token = "";
+    let currentUser = null;
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "className") node.className = v;
+        else if (k === "textContent") node.textContent = String(v);
+        else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+        else node.setAttribute(k, String(v));
+      }
+      for (const c of children) node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+      return node;
+    }
+
+    function clearEl(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+    function statusClass(mode) {
+      const m = String(mode || "").toUpperCase();
+      if (m === "LIVE" || m === "OK" || m === "ACTIVE") return "ok";
+      if (m === "DISABLED" || m === "ERROR" || m === "FAILED") return "err";
+      return "warn";
+    }
+
+    const api = async (path, opts = {}) => {
+      const r = await fetch(path, {
+        ...opts,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(opts.headers || {}),
+        },
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const err = new Error(data.error || `HTTP ${r.status}`);
+        err.data = data;
+        err.status = r.status;
+        throw err;
+      }
+      return data;
+    };
+
+    const show = (id) => ["dash", "providers", "wf", "exec", "bk", "admin"].forEach((t) =>
+      document.getElementById(`tab-${t}`).classList.toggle("hide", t !== id)
+    );
+
+    async function loadProviders(probe = false) {
+      const pStatus = await api(`/api/ai/providers${probe ? "?probe=true" : ""}`);
+      const cards = document.getElementById("providerCards");
+      clearEl(cards);
+      for (const p of pStatus.providers) {
+        const reachText = p.reachable === true ? `Reachable (${p.probeDurationMs}ms)` : (p.reachable === false ? `Error: ${p.probeError}` : "Not probed");
+        cards.appendChild(el("div", { className: "card" }, [
+          el("div", { className: "row-between" }, [
+            el("strong", { textContent: p.label }),
+            el("span", { className: `pill ${statusClass(p.executionMode)}`, textContent: p.executionMode }),
+          ]),
+          el("p", { className: "muted", textContent: `Enabled: ${p.enabled} • Default: ${p.defaultModel}` }),
+          el("p", { className: "muted", textContent: `Runtime: ${p.runtime} • Configured: ${p.configured}` }),
+          p.id === "GROQ"
+            ? el("p", { className: "muted", textContent: `Live check: ${reachText}${p.availableModelCount != null ? ` (${p.availableModelCount} models)` : ""}` })
+            : el("p", { className: "muted", textContent: `Fallback: ${p.fallbackModel || "-"} • ${p.note || ""}` }),
+        ]));
+      }
+
+      const isAdmin = currentUser?.role === "SUPER_ADMIN";
+      document.getElementById("providerAdminCard").classList.toggle("hide", !isAdmin);
+      document.getElementById("analyticsScopeWrap").classList.toggle("hide", !isAdmin);
+
+      const groqP = pStatus.providers.find((x) => x.id === "GROQ");
+      const gemP = pStatus.providers.find((x) => x.id === "GEMINI");
+      document.getElementById("cfgDefaultProvider").value = pStatus.defaultProvider;
+      document.getElementById("cfgGroqEnabled").checked = Boolean(groqP?.enabled);
+      document.getElementById("cfgGeminiEnabled").checked = Boolean(gemP?.enabled);
+      if (gemP?.defaultModel) document.getElementById("cfgGeminiModel").value = gemP.defaultModel;
+
+      const modelSelect = document.getElementById("cfgGroqModel");
+      const prevModel = groqP?.defaultModel || modelSelect.value;
+      clearEl(modelSelect);
+      const list = Array.isArray(groqP?.availableModels) && groqP.availableModels.length > 0
+        ? groqP.availableModels
+        : [prevModel];
+      for (const m of list) {
+        const opt = el("option", { value: m, textContent: m });
+        if (m === prevModel) opt.selected = true;
+        modelSelect.appendChild(opt);
+      }
+
+      const { agents } = await api("/api/agents");
+      const agSel = document.getElementById("routeAgent");
+      clearEl(agSel);
+      agSel.appendChild(el("option", { value: "", textContent: "No specific agent" }));
+      for (const a of agents) {
+        agSel.appendChild(el("option", { value: a.id, textContent: `${a.name} (${a.provider} / ${a.modelName})` }));
+      }
+
+      const scopeAll = isAdmin && document.getElementById("analyticsAllUsers").checked;
+      const analytics = await api(`/api/ai/analytics${scopeAll ? "?scope=all" : ""}`);
+      const kpis = document.getElementById("analyticsKpis");
+      clearEl(kpis);
+      const t = analytics.totals;
+      const items = [
+        ["Requests", `${t.totalRequests}`],
+        ["OK / Failed", `${t.successCount} / ${t.failureCount}`],
+        ["Prompt Tokens", `${t.promptTokens}`],
+        ["Completion Tokens", `${t.completionTokens}`],
+        ["Avg Latency", `${t.avgDurationMs}ms`],
+      ];
+      for (const [lbl, val] of items) {
+        kpis.appendChild(el("div", { className: "card" }, [
+          el("div", { className: "muted", textContent: lbl }),
+          el("div", { style: "font-size:1.35rem;font-weight:700;", textContent: val }),
+        ]));
+      }
+
+      const pBody = document.getElementById("analyticsProvidersBody");
+      clearEl(pBody);
+      for (const p of analytics.providers) {
+        pBody.appendChild(el("tr", {}, [
+          el("td", { textContent: p.provider }),
+          el("td", { textContent: `${p.totalRequests}` }),
+          el("td", { textContent: `${p.successCount} / ${p.failureCount}` }),
+          el("td", { textContent: `${p.promptTokens} / ${p.completionTokens}` }),
+          el("td", { textContent: `${p.avgDurationMs}ms` }),
+        ]));
+      }
+
+      const hBody = document.getElementById("analyticsHistoryBody");
+      clearEl(hBody);
+      for (const row of analytics.history.slice(0, 20)) {
+        const dt = new Date(row.createdAt).toLocaleTimeString();
+        hBody.appendChild(el("tr", {}, [
+          el("td", { textContent: dt }),
+          el("td", { textContent: `${row.provider} / ${row.model}` }),
+          el("td", {}, [el("span", { className: `pill ${row.success ? "ok" : "err"}`, textContent: row.success ? "OK" : row.executionMode })]),
+          el("td", { textContent: `${row.totalTokens}` }),
+          el("td", { textContent: `${row.durationMs}ms` }),
+        ]));
+      }
+    }
+
+    async function refreshGroqModels() {
+      const msg = document.getElementById("providerCfgMsg");
+      try {
+        const res = await api("/api/ai/providers/groq/models");
+        const modelSelect = document.getElementById("cfgGroqModel");
+        const current = modelSelect.value;
+        clearEl(modelSelect);
+        for (const m of res.models) {
+          const opt = el("option", { value: m, textContent: m });
+          if (m === current) opt.selected = true;
+          modelSelect.appendChild(opt);
+        }
+        msg.textContent = `Loaded ${res.models.length} active Groq models (${res.durationMs}ms).`;
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    }
+
+    async function loadAll() {
+      const h = await api("/api/health");
+      const healthGrid = document.getElementById("healthGrid");
+      clearEl(healthGrid);
+      for (const [k, v] of Object.entries(h.metrics)) {
+        healthGrid.appendChild(el("div", { className: "card" }, [
+          el("div", { className: "muted", textContent: k }),
+          el("div", { style: "font-size:1.5rem;font-weight:700;", textContent: String(v) }),
+        ]));
+      }
+      const storageList = document.getElementById("storageList");
+      clearEl(storageList);
+      for (const [k, v] of Object.entries(h.storageBoundary)) {
+        storageList.appendChild(el("li", {}, [el("strong", { textContent: `${k}: ` }), String(v)]));
+      }
+
+      const { workflows } = await api("/api/workflows");
+      const wfBody = document.getElementById("wfBody");
+      clearEl(wfBody);
+      for (const w of workflows) {
+        wfBody.appendChild(el("tr", {}, [
+          el("td", { textContent: w.name }),
+          el("td", { textContent: w.triggerType }),
+          el("td", { textContent: w.status }),
+          el("td", {}, [el("button", { textContent: "Run", onClick: async () => { await api(`/api/workflows/${w.id}/run`, { method: "POST", body: "{}" }); await loadAll(); } })]),
+        ]));
+      }
+
+      const { executions } = await api("/api/executions");
+      const execBody = document.getElementById("execBody");
+      clearEl(execBody);
+      for (const e of executions) {
+        execBody.appendChild(el("tr", {}, [
+          el("td", { textContent: e.workflow_name }),
+          el("td", { textContent: e.mode }),
+          el("td", { textContent: e.status }),
+          el("td", { textContent: `${e.total_duration_ms}ms` }),
+        ]));
+      }
+
+      const { backups } = await api("/api/backups");
+      const bkBody = document.getElementById("bkBody");
+      clearEl(bkBody);
+      for (const b of backups) {
+        bkBody.appendChild(el("tr", {}, [
+          el("td", { textContent: b.file_name }),
+          el("td", { textContent: b.sha256.slice(0, 12) }),
+          el("td", { textContent: `${b.workflow_count} wf` }),
+          el("td", {}, [el("button", { className: "sec", textContent: "Restore", onClick: async () => {
+            const r = await api(`/api/backups/${b.id}/restore`, { method: "POST" });
+            document.getElementById("bkMsg").textContent = `Restored ${r.restored}, skipped ${r.skipped}`;
+            await loadAll();
+          } })]),
+        ]));
+      }
+
+      if (currentUser?.role === "SUPER_ADMIN") {
+        const { users } = await api("/api/admin/users");
+        const admUsersBody = document.getElementById("admUsersBody");
+        clearEl(admUsersBody);
+        for (const u of users) {
+          const nextStatus = u.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+          admUsersBody.appendChild(el("tr", {}, [
+            el("td", { textContent: u.email }),
+            el("td", { textContent: u.role }),
+            el("td", { textContent: u.status }),
+            el("td", {}, [el("button", { className: "sec", textContent: u.status === "ACTIVE" ? "Suspend" : "Activate", onClick: async () => {
+              await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) });
+              await loadAll();
+            } })]),
+          ]));
+        }
+        const { logs } = await api("/api/admin/audit-logs");
+        const admLogsBody = document.getElementById("admLogsBody");
+        clearEl(admLogsBody);
+        for (const l of logs.slice(0, 20)) {
+          admLogsBody.appendChild(el("tr", {}, [
+            el("td", { textContent: l.action }),
+            el("td", { textContent: l.actor_email }),
+            el("td", { textContent: l.target }),
+            el("td", { textContent: l.summary }),
+          ]));
+        }
+      }
+      await loadProviders(false);
+    }
+
+    function enterApp(user) {
+      currentUser = user;
+      document.getElementById("authCard").classList.add("hide");
+      document.getElementById("nav").classList.remove("hide");
+      document.getElementById("adminBtn").classList.toggle("hide", user.role !== "SUPER_ADMIN");
+      show("dash");
+      loadAll().catch((e) => { console.error(e); });
+    }
+
+    document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+      show(b.dataset.tab);
+      if (b.dataset.tab === "providers") loadProviders(false).catch(() => {});
+    }));
+    document.getElementById("probeBtn").addEventListener("click", () => loadProviders(true));
+    document.getElementById("refreshModelsBtn").addEventListener("click", refreshGroqModels);
+    document.getElementById("analyticsAllUsers").addEventListener("change", () => loadProviders(false));
+
+    document.getElementById("saveProviderCfgBtn").addEventListener("click", async () => {
+      const msg = document.getElementById("providerCfgMsg");
+      try {
+        await api("/api/ai/providers", {
+          method: "PUT",
+          body: JSON.stringify({
+            defaultProvider: document.getElementById("cfgDefaultProvider").value,
+            autoSwitch: false,
+            providers: {
+              GROQ: { enabled: document.getElementById("cfgGroqEnabled").checked, defaultModel: document.getElementById("cfgGroqModel").value },
+              GEMINI: { enabled: document.getElementById("cfgGeminiEnabled").checked, defaultModel: document.getElementById("cfgGeminiModel").value },
+            },
+          }),
+        });
+        msg.textContent = "Saved AI provider configuration.";
+        await loadProviders(false);
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    });
+
+    document.getElementById("routeSendBtn").addEventListener("click", async () => {
+      const out = document.getElementById("routeOut");
+      out.classList.remove("hide");
+      out.textContent = "Sending...";
+      const agentId = document.getElementById("routeAgent").value || undefined;
+      const body = {
+        agentId,
+        provider: agentId ? undefined : document.getElementById("routeProvider").value,
+        prompt: document.getElementById("routePrompt").value || "Reply with the word OK.",
+        maxTokens: Number(document.getElementById("routeMaxTokens").value || 256),
+      };
+      try {
+        const res = await api("/api/ai/route", { method: "POST", body: JSON.stringify(body) });
+        out.textContent = JSON.stringify({ ok: res.ok, provider: res.provider, model: res.model, executionMode: res.executionMode, durationMs: res.durationMs, usage: res.usage, text: res.text }, null, 2);
+      } catch (e) {
+        out.textContent = JSON.stringify(e.data || { error: e.message }, null, 2);
+      }
+      await loadProviders(false);
+    });
+
+    document.getElementById("createGroqAgentBtn").addEventListener("click", async () => {
+      await api("/api/agents", { method: "POST", body: JSON.stringify({ name: "Groq Fast Agent", provider: "GROQ", modelName: document.getElementById("cfgGroqModel").value || "openai/gpt-oss-20b" }) });
+      await loadProviders(false);
+    });
+    document.getElementById("createGeminiAgentBtn").addEventListener("click", async () => {
+      await api("/api/agents", { method: "POST", body: JSON.stringify({ name: "Gemini Android Agent", provider: "GEMINI", modelName: "gemini-4-hydrogen" }) });
+      await loadProviders(false);
+    });
+
+    document.getElementById("loginBtn").addEventListener("click", async () => {
+      try {
+        const d = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
+        token = d.token;
+        enterApp(d.user);
+      } catch (e) { document.getElementById("authMsg").textContent = e.message; }
+    });
+    document.getElementById("regBtn").addEventListener("click", async () => {
+      try {
+        const d = await api("/api/auth/register", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
+        token = d.token;
+        enterApp(d.user);
+      } catch (e) { document.getElementById("authMsg").textContent = e.message; }
+    });
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      try { await api("/api/auth/logout", { method: "POST" }); } catch {}
+      token = "";
+      currentUser = null;
+      location.reload();
+    });
+    document.getElementById("createWfBtn").addEventListener("click", async () => {
+      await api("/api/workflows", { method: "POST", body: JSON.stringify({ name: document.getElementById("wfName").value || "Branch Demo", triggerType: document.getElementById("wfTrigger").value, requiresApproval: false, nodes: [{ id: "t1", type: "MANUAL_TRIGGER", config: { samplePayload: "ok" } }, { id: "c1", type: "IF_CONDITION", config: { left: "{{t1.output}}", operator: "equals", right: "ok" } }, { id: "y1", type: "TRANSFORM_JSON", config: { template: "TRUE branch" } }, { id: "n1", type: "TRANSFORM_JSON", config: { template: "FALSE branch" } }], edges: [{ id: "e1", fromNodeId: "t1", toNodeId: "c1" }, { id: "e2", fromNodeId: "c1", toNodeId: "y1", conditionLabel: "true" }, { id: "e3", fromNodeId: "c1", toNodeId: "n1", conditionLabel: "false" }] }) });
+      await loadAll();
+    });
+    document.getElementById("createBkBtn").addEventListener("click", async () => {
+      const b = await api("/api/backups", { method: "POST" });
+      document.getElementById("bkMsg").textContent = `Saved ${b.fileName} (${b.sha256.slice(0, 12)})`;
+      await loadAll();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "AIFlow",
+  "description": "Universal AI automation platform with visual workflow builder, universal API connector, AI Agent Studio, approvals inbox, and execution logs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

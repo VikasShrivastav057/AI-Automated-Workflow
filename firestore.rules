@@ -1,0 +1,286 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Super Admin access requires a cryptographically signed Firebase Auth custom claim
+    // (NEVER client-supplied fields or hardcoded email checks in rules).
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.get('superAdmin', false) == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 80 &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        data.planTier in ['Free', 'Starter', 'Pro', 'Team'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkflow(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.status in ['DRAFT', 'ACTIVE', 'PAUSED'] &&
+        data.triggerType in ['MANUAL', 'WEBHOOK', 'SCHEDULE', 'GMAIL', 'SHEETS', 'TELEGRAM'] &&
+        (!('scheduleExpr' in data) || (data.scheduleExpr is string && data.scheduleExpr.size() <= 80)) &&
+        (!('missedRunPolicy' in data) || (data.missedRunPolicy in ['SKIP', 'RUN_ON_RESUME', 'ALERT'])) &&
+        data.nodesJson is string && data.nodesJson.size() <= 120000 &&
+        data.edgesJson is string && data.edgesJson.size() <= 40000 &&
+        data.version is int && data.version >= 1 && data.version <= 10000 &&
+        data.runCount is int && data.runCount >= 0 &&
+        data.lastRunStatus in ['NEVER', 'SUCCESS', 'FAILED', 'AWAITING_APPROVAL', 'RUNNING'] &&
+        data.requiresApproval is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExecution(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.workflowId is string && data.workflowId.size() >= 1 && data.workflowId.size() <= 128 &&
+        data.workflowName is string && data.workflowName.size() >= 1 && data.workflowName.size() <= 100 &&
+        data.mode in ['TEST', 'LIVE'] &&
+        data.status in ['RUNNING', 'AWAITING_APPROVAL', 'SUCCESS', 'FAILED', 'CANCELLED'] &&
+        data.triggerSummary is string && data.triggerSummary.size() <= 300 &&
+        data.nodeLogsJson is string && data.nodeLogsJson.size() <= 120000 &&
+        data.totalDurationMs is int && data.totalDurationMs >= 0 &&
+        (!('errorSummary' in data) || (data.errorSummary is string && data.errorSummary.size() <= 1000)) &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidApproval(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.executionId is string && data.executionId.size() >= 1 && data.executionId.size() <= 128 &&
+        data.workflowId is string && data.workflowId.size() >= 1 && data.workflowId.size() <= 128 &&
+        data.workflowName is string && data.workflowName.size() >= 1 && data.workflowName.size() <= 100 &&
+        data.nodeId is string && data.nodeId.size() >= 1 && data.nodeId.size() <= 128 &&
+        data.nodeLabel is string && data.nodeLabel.size() >= 1 && data.nodeLabel.size() <= 100 &&
+        data.sideEffectLevel in ['WRITE', 'DESTRUCTIVE', 'EXTERNAL_MESSAGE'] &&
+        data.payloadPreview is string && data.payloadPreview.size() <= 20000 &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 500)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConnector(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.key is string && data.key.size() >= 1 && data.key.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.category in ['API', 'AI', 'COMMUNICATION', 'PRODUCTIVITY', 'CRM', 'DATABASE', 'WEB', 'CAREER'] &&
+        data.description is string && data.description.size() <= 500 &&
+        data.baseUrl is string && data.baseUrl.size() <= 500 &&
+        data.authType in ['NONE', 'API_KEY', 'BEARER', 'BASIC', 'CUSTOM_HEADER', 'OAUTH2'] &&
+        data.actionsJson is string && data.actionsJson.size() <= 100000 &&
+        data.status in ['CONNECTED', 'AVAILABLE', 'ERROR'] &&
+        data.source in ['NATIVE', 'CUSTOM', 'OPENAPI', 'AI_BUILT', 'MCP'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCredentialMeta(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 60 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.authType in ['API_KEY', 'BEARER', 'BASIC', 'CUSTOM_HEADER', 'OAUTH2'] &&
+        data.keyHint is string && data.keyHint.size() <= 24 &&
+        data.keyVersion is int && data.keyVersion >= 1 && data.keyVersion <= 1000 &&
+        data.status in ['ACTIVE', 'NEEDS_ROTATION', 'REVOKED'] &&
+        data.scopes is string && data.scopes.size() <= 300 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAgent(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.objective is string && data.objective.size() <= 1000 &&
+        data.systemInstructions is string && data.systemInstructions.size() <= 8000 &&
+        data.provider in ['GEMINI', 'OPENAI', 'ANTHROPIC', 'GROQ', 'MISTRAL'] &&
+        data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 80 &&
+        data.temperature is number && data.temperature >= 0 && data.temperature <= 2 &&
+        data.maxTokens is int && data.maxTokens >= 64 && data.maxTokens <= 16384 &&
+        data.allowedTools is list && data.allowedTools.size() <= 20 &&
+        (data.allowedTools.size() == 0 || data.allowedTools[0] is string) &&
+        data.requiresApproval is bool &&
+        data.executionBudgetUsd is number && data.executionBudgetUsd >= 0 && data.executionBudgetUsd <= 1000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 100 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 200 &&
+        data.summary is string && data.summary.size() <= 1000 &&
+        data.severity in ['INFO', 'WARN', 'SECURITY'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- User-Isolated Multi-Tenant Collections ---
+    match /users/{userId} {
+      allow get, list: if false;
+
+      match /profile/{docId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(docId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(docId) &&
+          incoming().keys().hasAll(['userId', 'workspaceName', 'displayName', 'planTier', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceName', 'displayName', 'planTier', 'createdAt', 'updatedAt']) &&
+          isValidProfile(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(docId) &&
+          isValidProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['workspaceName', 'displayName', 'planTier', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      match /workflows/{workflowId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(workflowId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(workflowId) &&
+          incoming().keys().hasAll(['userId', 'name', 'description', 'status', 'triggerType', 'nodesJson', 'edgesJson', 'version', 'runCount', 'lastRunStatus', 'requiresApproval', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'description', 'status', 'triggerType', 'scheduleExpr', 'missedRunPolicy', 'nodesJson', 'edgesJson', 'version', 'runCount', 'lastRunStatus', 'requiresApproval', 'createdAt', 'updatedAt']) &&
+          isValidWorkflow(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(workflowId) &&
+          isValidWorkflow(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'status', 'triggerType', 'scheduleExpr', 'missedRunPolicy', 'nodesJson', 'edgesJson', 'version', 'runCount', 'lastRunStatus', 'requiresApproval', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(workflowId);
+      }
+
+      match /executions/{executionId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(executionId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(executionId) &&
+          incoming().keys().hasAll(['userId', 'workflowId', 'workflowName', 'mode', 'status', 'triggerSummary', 'nodeLogsJson', 'totalDurationMs', 'idempotencyKey', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'workflowId', 'workflowName', 'mode', 'status', 'triggerSummary', 'nodeLogsJson', 'totalDurationMs', 'errorSummary', 'idempotencyKey', 'createdAt', 'updatedAt']) &&
+          isValidExecution(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(executionId) &&
+          isValidExecution(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().workflowId == existing().workflowId &&
+          incoming().idempotencyKey == existing().idempotencyKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'nodeLogsJson', 'totalDurationMs', 'errorSummary', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(executionId);
+      }
+
+      match /approvals/{approvalId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(approvalId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(approvalId) &&
+          incoming().keys().hasAll(['userId', 'executionId', 'workflowId', 'workflowName', 'nodeId', 'nodeLabel', 'sideEffectLevel', 'payloadPreview', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'executionId', 'workflowId', 'workflowName', 'nodeId', 'nodeLabel', 'sideEffectLevel', 'payloadPreview', 'status', 'decisionNote', 'createdAt', 'updatedAt']) &&
+          incoming().status == 'PENDING' &&
+          isValidApproval(incoming(), userId);
+        // Terminal state lock: only PENDING approvals may transition to APPROVED or REJECTED
+        allow update: if isOwner(userId) && isValidId(approvalId) &&
+          isValidApproval(incoming(), userId) &&
+          existing().status == 'PENDING' &&
+          incoming().status in ['APPROVED', 'REJECTED'] &&
+          incoming().userId == existing().userId &&
+          incoming().executionId == existing().executionId &&
+          incoming().workflowId == existing().workflowId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(approvalId);
+      }
+
+      match /connectors/{connectorId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(connectorId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(connectorId) &&
+          incoming().keys().hasAll(['userId', 'key', 'name', 'category', 'description', 'baseUrl', 'authType', 'actionsJson', 'status', 'source', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'key', 'name', 'category', 'description', 'baseUrl', 'authType', 'actionsJson', 'status', 'source', 'createdAt', 'updatedAt']) &&
+          isValidConnector(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(connectorId) &&
+          isValidConnector(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().key == existing().key &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'baseUrl', 'authType', 'actionsJson', 'status', 'source', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(connectorId);
+      }
+
+      match /credentials/{credentialId} {
+        allow get: if isOwner(userId) && isValidId(credentialId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(credentialId) &&
+          incoming().keys().hasAll(['userId', 'provider', 'label', 'authType', 'keyHint', 'keyVersion', 'status', 'scopes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'provider', 'label', 'authType', 'keyHint', 'keyVersion', 'status', 'scopes', 'createdAt', 'updatedAt']) &&
+          isValidCredentialMeta(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(credentialId) &&
+          isValidCredentialMeta(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().provider == existing().provider &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['label', 'authType', 'keyHint', 'keyVersion', 'status', 'scopes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(credentialId);
+      }
+
+      match /agents/{agentId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(agentId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(agentId) &&
+          incoming().keys().hasAll(['userId', 'name', 'description', 'objective', 'systemInstructions', 'provider', 'modelName', 'temperature', 'maxTokens', 'allowedTools', 'requiresApproval', 'executionBudgetUsd', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'description', 'objective', 'systemInstructions', 'provider', 'modelName', 'temperature', 'maxTokens', 'allowedTools', 'requiresApproval', 'executionBudgetUsd', 'createdAt', 'updatedAt']) &&
+          isValidAgent(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(agentId) &&
+          isValidAgent(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'objective', 'systemInstructions', 'provider', 'modelName', 'temperature', 'maxTokens', 'allowedTools', 'requiresApproval', 'executionBudgetUsd', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(agentId);
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if (isOwner(userId) || isSuperAdmin()) && isValidId(logId);
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isOwner(userId) && isValidId(logId) &&
+          incoming().keys().hasAll(['userId', 'action', 'target', 'summary', 'severity', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'action', 'target', 'summary', 'severity', 'createdAt']) &&
+          isValidAuditLog(incoming(), userId);
+        // Append-only audit logs cannot be modified or deleted
+        allow update, delete: if false;
+      }
+    }
+  }
+}

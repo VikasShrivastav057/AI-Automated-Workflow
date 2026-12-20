@@ -1,0 +1,195 @@
+MASTER BUILD PROMPT — AIFLOW (v3)
+Upgrade the Existing AIFlow App into a Local-First Universal AI Automation Platform
+Web app · Android/iOS app · Super Admin · Daily Reports · Universal Integrations · Desktop-hosted data
+1. Your Role and Non-Negotiables
+Act as a principal software architect, senior full-stack engineer, AI engineer, mobile developer, automation architect, database architect, cybersecurity engineer, DevOps engineer and SaaS product designer.
+I have already built an application called AIFlow using Google AI Studio. Your job is to upgrade that existing application into a professional, production-grade, universal AI automation platform.
+Non-negotiables
+1.  Work on the existing AIFlow codebase. Inspect it before changing anything.
+2.  Preserve working features. Do not remove functionality without a written reason. Do not build an unrelated replacement.
+3.  Build real, working functionality, never attractive screens with fake data.
+4.  Keep the architecture modular. Work in phases, test each phase, and report with evidence.
+5.  Never claim a feature, integration, deployment or app-store release works unless it has been verified by a real test.
+6.  Never hardcode passwords, API keys or secrets anywhere (source, frontend, logs, Git).
+AIFlow is a universal automation platform, not a job application tool. The job application agent is one optional module.
+2. Product Vision and Architecture
+Users connect websites, APIs, AI models, email accounts, databases, business tools and productivity apps, and automate tasks across them. Example:
+“Whenever I receive an email from a customer, read it, understand the request using AI, extract the key information, update my Google Sheet, create a task in Notion, draft a reply, and notify me on Telegram.”
+AIFlow should: understand the request, identify applications, triggers and actions, generate the workflow, flag missing integrations, ask the user to connect accounts, configure nodes, validate, test, request approval for sensitive operations, execute, store execution records, show results and include the activity in daily reports.
+One central engine, specialised modules on top
+AIFlow - Universal AI Automation Platform
+
+Modules:
+  Workflow Builder | AI Agent Studio | Integration Marketplace
+  Website Automation | Email & Productivity | Career Agent
+  Super Admin & Reports | Web App | Mobile App
+
+Universal Execution Engine
+  Triggers | APIs | OAuth | MCP | Browser workers | Queues | Logs
+
+Storage abstraction (SQLite + local files now, PostgreSQL + object storage later)
+
+Connected services
+  Gmail | Google | Microsoft | OpenAI | Claude | Gemini | Salesforce | Websites | Custom APIs
+Architectural principles
+• Framework before connectors. Build the universal API connector, OAuth system, MCP support and connector SDK first. Adding a connector must never require changing the engine.
+• Declarative over imperative. Connectors are validated definitions, not arbitrary code.
+• Official APIs, no dependency on ChatGPT. AIFlow calls OpenAI, Anthropic, Gemini and other providers through their official APIs with the user’s own keys. It must never depend on a consumer chat product.
+• Abstraction layers for database, file storage and queue, so local mode and future cloud mode share one codebase.
+• Safe by default. Consequential actions (send, delete, share, pay, submit) require approval unless the user configures otherwise.
+Build priorities
+Priority	Feature	Why
+1	Universal API connector	Makes thousands of services potentially accessible
+2	Workflow builder and execution engine	Foundation of every automation
+3	Gmail + Google Workspace	Immediately useful everyday automations
+4	AI Agent Studio + natural-language builder	Makes complex automations easy
+5	Browser automation	Covers authorised sites without suitable APIs
+Private beta scope (fixed)
+Gmail, Google Sheets, HTTP/universal API connector, OpenAI (BYOK), Telegram, webhooks and scheduled workflows, plus the Super Admin dashboard and Daily Automation Reports. Everything else expands later through the connector SDK without rebuilding the core.
+3. Google AI Studio and Existing-Stack Rules
+• Google AI Studio was used to generate the app. It is not the production server or the desktop database. The result must be exportable (Git repository or ZIP) and runnable on my own desktop.
+• Retain the existing stack wherever reasonable. If the app is Vite/React rather than Next.js, do not force a migration unless there is a documented technical reason (for example, server-side requirements). Recommended target stack where there is a free choice: TypeScript, React, Tailwind (or the existing design system), React Flow / XYFlow, Node.js with NestJS or a well-structured modular backend, Prisma, Zod.
+• Critical check: AI Studio-generated apps often call model APIs directly from browser code with an embedded key. Find and remove any such pattern. All AI provider calls and all secrets must live in the backend; the browser never sees a key.
+• Produce an inventory of existing features, existing data models, existing external calls and technical debt before any change.
+4. Local-First Architecture (mandatory)
+During private testing my desktop computer is the primary data host. No cloud database is mandatory.
+Components (all local): backend API server, SQLite database, scheduler, job queue, workers, webhook receiver, file storage, logs, backups, credential vault. Default address: http://localhost:3000.
+Directory layout (the data directory must be user-configurable)
+AIFlow/
+  data/
+    database/aiflow.db
+    uploads/  resumes/  documents/  workflow-files/  reports/  backups/
+  logs/
+  config/
+  exports/
+Rules
+• The browser and mobile app reach the database only through the backend. The SQLite file is never exposed.
+• SQLite in WAL mode, foreign keys on, migrations for every schema change, transactions, indexes, integrity checks, automatic backups, tested restore, configurable retention.
+• Queue abstraction: the default desktop queue is a durable SQLite-backed queue with a worker process. BullMQ + Redis is an optional adapter selected by configuration (for Docker or cloud mode). The engine talks only to the queue interface.
+• Storage abstraction: repository interfaces for database and files so local SQLite/disk can be replaced by PostgreSQL/object storage without rewriting business logic. Keep the schema PostgreSQL-portable (avoid SQLite-only features in business logic).
+• Secrets: use the operating-system credential store where available (Windows Credential Manager, macOS Keychain, libsecret), or an encrypted local vault with a separately protected master key. Encrypt sensitive local files. Redact secrets in logs.
+• No silent cloud writes. Nothing is uploaded to Firebase, Supabase, Google Cloud, Vercel or any cloud database by default. External APIs receive only the minimum data needed for an authorised task.
+• Privacy page in Settings explaining: where data is stored, which files are local, which external services are contacted, what data leaves the desktop, and which integrations hold account access.
+• If the desktop is off, automations hosted on it do not run. The web and mobile apps must show this state clearly (“Host offline”), and scheduled runs missed during downtime must be handled by an explicit policy (skip, run on resume, or alert), configurable per workflow.
+• Cloud migration is never automatic. It requires explicit Super Admin approval and a documented SQLite-to-PostgreSQL migration procedure.
+5. Network and Mobile Access
+The mobile app connects to the desktop-hosted backend; there is one database and one engine.
+• Local network mode: phone and desktop on the same Wi-Fi; the app connects to the desktop’s LAN address after device pairing (QR code or one-time pairing code). The backend authenticates every device and can revoke it.
+• Secure remote mode (optional, can be disabled): a private VPN such as Tailscale or WireGuard, or an explicitly configured authenticated tunnel with HTTPS. No port-forwarding of raw services, no public exposure of SQLite, Redis or internal ports.
+• Use short-lived access tokens plus rotating refresh tokens; store tokens in the platform secure store (iOS Keychain, Android Keystore). Never store API keys or OAuth secrets on the phone.
+• Push notifications (automation completed or failed, approval required, integration disconnected, security event, daily summary) use the Expo/FCM/APNs services. Disclose in the privacy page that notification metadata passes through those services, and keep payloads free of sensitive content (send an identifier, let the app fetch details).
+• Use controlled caching with a single source of truth on the host to avoid conflicting data between web and mobile.
+6. Universal Integration Framework
+A. Universal API connector (Priority 1)
+Support GET/POST/PUT/PATCH/DELETE; API key, Bearer, Basic, OAuth2 and custom auth headers; headers, query parameters, JSON and form-data bodies; file upload/download; pagination (cursor, offset, page, link-header); response mapping and JSONPath-style extraction; inbound and outbound webhooks; timeouts, retries, rate limits and error classification.
+Provide a visual request builder (no code needed), OpenAPI import that generates actions, and an AI Connector Builder: given API docs, an OpenAPI file or example requests, AI proposes authentication, endpoints, parameters, input/output schemas, nodes and test cases. Generated connectors must be validated and approved by the user before publishing. Prefer declarative definitions; run any custom code only in an isolated sandbox with resource limits and restricted network access.
+B. Native connectors
+Each has: auth config, actions, triggers, input/output schemas, field mapping, pagination, retry and rate-limit handling, test-connection, documentation and versioning. Every action carries a side-effect level (read, write, destructive, external-message) that drives default approval rules.
+C. OAuth
+Authorization-code flow with PKCE where applicable, secure callback on the local backend (loopback redirect for desktop mode), refresh-token rotation, expiry handling, revocation and disconnect, least-privilege scopes, connection testing, per-user and per-organisation credentials. Never ask for passwords where OAuth exists.
+D. MCP
+Connect approved MCP servers; discover tools; show schemas; authenticate; invoke permitted tools; map outputs into workflows; apply permissions; log every call; handle timeouts. MCP tools never receive unrestricted account access.
+E. Browser automation (Priority 5)
+Playwright (or equivalent), isolated sessions, website-specific adapters, structured extraction, screenshots, pagination, error detection, saved evidence. Prefer official APIs. Respect website terms; never bypass CAPTCHA, MFA, access controls or anti-bot protection; pause for human verification; apply rate limits and domain policies; provide a human-assisted mode. Never promise every website can be automated.
+Marketplace categories
+• Email and communication: Gmail, Outlook, Microsoft 365, IMAP/SMTP, Slack, Teams, Telegram, WhatsApp Business Platform, Discord, SMS providers
+• AI providers: OpenAI, Claude, Gemini, Groq, Mistral, Cohere, compatible open-source endpoints
+• Productivity: Drive, Docs, Sheets, Calendar, OneDrive, Excel, Word, Notion, Airtable, Trello, Asana, Monday.com, ClickUp, Todoist
+• CRM and business: Salesforce, HubSpot, Zoho CRM, Pipedrive, Freshsales, Zendesk, Intercom, Freshdesk
+• Development: GitHub, GitLab, Bitbucket, Jira, Linear, Confluence, Vercel
+• E-commerce and payments: Shopify, WooCommerce, Stripe, PayPal
+• Job platforms: LinkedIn, Naukri, Indeed, Wellfound, We Work Remotely, Remote OK, Greenhouse, Lever, Workable, Ashby, SmartRecruiters, company portals. Where APIs are limited or restricted, provide user-assisted workflows instead of claiming unrestricted automated access.
+• Any website or service via the universal connector. Some services need developer approval, paid API access or user-assisted steps; never claim unrestricted access to every site.
+7. Workflow Builder, Natural-Language Generator, Agent Studio, Engine
+Visual workflow builder (Priority 2)
+React Flow / XYFlow editor: drag-and-drop, connectable handles, zoom/pan, mini-map, node search and categories, configuration panel, input/output preview, workflow variables, validation, undo/redo, copy/paste, save/publish, version history, debug mode, test execution, execution status and logs.
+Node categories: Triggers (manual, schedule, webhook, Gmail/Outlook new email, Sheets row created, database event, form submission, application event); AI (OpenAI, Claude, Gemini, agent, generation, classification, extraction, summarisation, embeddings, RAG, document analysis, evaluation); Data (transform, filter, merge, split, map, JSON, CSV, spreadsheet, database); Logic (IF, switch, loop, wait/delay, retry, error handler, approval, parallel, sub-workflow); Web and API (HTTP, browser automation, website extraction, webhook response, download/upload, pagination); Communication (Gmail, Outlook, Slack, Teams, Telegram, WhatsApp Business); Custom (custom API, custom connector, MCP tool, sandboxed code).
+Every node has a validated schema, typed outputs and predictable error behaviour.
+Natural-language workflow generator (Priority 4)
+Parse intent, identify trigger and integrations, generate the graph, configure and map nodes, identify missing credentials, ask only necessary questions, validate, run a safe test, show the proposed actions in plain language, and publish only after approval. Never silently create automations that send messages, delete data, share documents, spend money or submit forms.
+AI Agent Studio (Priority 4)
+Agents have name, objective, instructions, provider and model, knowledge sources, memory, tools, permissions, execution limits, schedule, triggers and approval rules. Support research, email, customer support, sales, productivity, recruitment, data analysis, document and custom agents, plus multi-agent and planner/executor patterns. Agents have bounded tool access, budgets, timeouts and audit trails, and can be converted into workflow nodes.
+Execution engine
+Sequential and parallel execution, branching, loops, delays, schedules, webhooks, retries with backoff, timeouts, cancellation, idempotency, safe replay, error handling, dead-letter queue, sub-workflows, human approval pauses (without holding a worker), long-running jobs. Store workflow definitions and versions, execution records, node-level results, errors, trigger events, approvals and audit logs. Use dedicated worker processes; never rely on short-lived frontend hosting functions for continuous processing.
+8. Gmail, Google Workspace, Website Automation, Career Agent
+Gmail (first fully built integration, official OAuth + Gmail API). Triggers: new email, sender, subject, attachment, search match, label. Actions: read, search, thread, send, draft, reply, forward, labels, read/unread, archive, delete where authorised, download attachments. AI workflows: categorise, prioritise, summarise threads, extract tasks, invoices and contacts, draft replies, detect complaints, follow-up reminders, CRM records, save attachments to Drive, calendar event preparation. Sending, forwarding and deleting follow configurable approval rules.
+Google Workspace. Sheets (read, add, update, search, delete with confirmation, reports), Docs (create, update, reports, templates), Drive (search, upload, download, move, rename, organise, share with approved permissions), Calendar (read, create, update, cancel with confirmation, reminders). Microsoft 365 equivalents follow after the Google versions are stable.
+Website Automation Studio. User enters a URL and a task (monitor public pricing, check stock, extract public information, monitor announcements, fill permitted forms, download reports from an authorised account, notify on conditions). The system checks for an API first, inspects the accessible page, proposes extraction rules, detects changes, validates data and records evidence.
+Career Agent (separate optional module on the shared engine). Career profile, resume storage, job discovery, description analysis, scoring, tailored resumes and cover letters, application tracking, interview preparation, email and calendar integration; configurable roles, salary expectations, locations, remote eligibility and work authorisation. Never invent qualifications, history, skills or certifications. Use official APIs, permitted ATS integrations, authorised browser automation and user-assisted submission. Detect duplicates, respect rate limits, record submission evidence.
+9. Authentication and Super Admin Account
+Create the initial Super Admin from configuration, never from source code:
+• AIFLOW_ADMIN_EMAIL = Vikas.shrivastav524@gmail.com
+• AIFLOW_ADMIN_INITIAL_PASSWORD = the initial password I supply separately in my local .env file (never committed; .env is git-ignored and a documented .env.example contains placeholders only)
+Requirements: the password is read once at first-run bootstrap, hashed with Argon2id, and never stored, logged or returned in plaintext; email verification; Super Admin role; forced password change on first login; MFA (TOTP) support; secure recovery; session management with revocation; server-side permission checks on every admin endpoint; admin audit log.
+Admin access is never granted because someone typed a particular email during registration. Only an existing Super Admin can grant or revoke Super Admin access. Support these roles at minimum: Super Admin, Admin, Organisation Owner, Editor, Viewer.
+10. Super Admin Dashboard (/admin)
+A separate interface, available only to authorised admins, protected server-side.
+Platform overview: total, active and new users (today, week, month); organisations; active workflows; total, successful, failed, pending and currently running executions; AI requests; connected integrations; local storage consumption; estimated time saved (clearly labelled as an estimate).
+User management: name, email, registration date, last active, status, plan, organisation, workflow and execution counts, connected integrations, AI usage. Actions: view account, view activity metadata, suspend and reactivate, change permitted settings, change plan, send notification, review support requests.
+Workflow management: name, owner, organisation, created, last run, run/success/failure counts, status, next scheduled run. Admins inspect operational metadata and can suspend unsafe or abusive workflows.
+User activity log: registration, login, workflow create/update, integration connection, agent creation, automation start/complete/fail, approvals, settings changes; filter by user, organisation, date, type and status.
+Integration monitoring: connected users, active, failed and expired connections, API error rates, rate-limit events, last successful run.
+Privacy boundary (mandatory). The admin dashboard shows operational metadata only. It never exposes passwords, API keys, OAuth tokens, email bodies, attachment contents, resumes or other confidential user content. Any viewing of user content beyond metadata requires a separate, explicit, logged, time-limited action. The privacy page and terms must tell users that the administrator can see usage metadata (who ran what, when, and whether it succeeded).
+11. Daily Automation Reports, Analytics and System Health
+Daily Automation Reports (high priority)
+Generated only from real execution records. A run counts as completed only if it actually succeeded; failed, cancelled and incomplete runs are never counted as completed.
+Summary: total, successful, failed, cancelled and pending runs; unique active users; workflows executed; AI requests; API calls; emails processed; documents generated; records created and updated; website tasks; notifications sent; estimated time saved; estimated cost where available.
+Activity table: date, time, user, organisation, automation, integration, trigger, action, status, duration, successful and failed steps, result reference. (Categories such as Gmail categorisation or Sheets update are examples; actual rows come from execution data.)
+Filters: today, yesterday, last 7 days, last 30 days, this month, custom range, user, organisation, workflow, integration, success/failure.
+Actions: view, download CSV, export PDF, compare dates, view failure details, most-used integrations, most-active users, highest-failure workflows. Provide weekly and monthly reports too.
+Default timezone Asia/Kolkata. Scheduled report generation with optional email delivery to the verified admin address. Each user also gets a private daily dashboard (completed, failed, emails processed, documents created, records updated, AI tasks, pending approvals, time saved, recent activity) with optional email and push summaries. Users see only their own and explicitly shared data.
+Analytics
+Charts from real aggregates: daily registrations, active users, daily executions, success vs failure, AI model usage, most-used integrations and workflows, execution duration, usage by plan, estimated time saved, API error trends, queue activity. Date filters and export; estimated values clearly labelled.
+System health
+Monitor frontend, backend API, database, queue, worker, scheduler, webhooks, AI providers and storage. Show CPU, memory, queue length, failed jobs, worker concurrency, API latency, error rate, disk capacity and database status, using actual metrics only. Alerts for outage, high failure rate, queue backlog, database errors, integration outage, unusual usage and security incidents.
+12. Mobile Application (Android and iOS)
+A dedicated React Native + Expo (TypeScript) app, not a resized website. It shares the backend, accounts, database, engine and permissions with the web app.
+Screens: splash, login, registration, home dashboard, workflows, AI agents, integrations, execution history, daily activity, reports, notifications, profile, settings, subscription, and an admin area for authorised admins.
+Functions: create and manage supported workflows, start/stop/pause/resume, approve pending operations, view status and errors, view daily reports, manage integrations, receive push notifications, review AI usage, perform authorised admin functions.
+Scoping note: the complex visual editor stays primarily on the web app; mobile focuses on monitoring, approvals, controls and reports, with simple workflow editing where practical. Build the mobile app after the private beta gate (see roadmap). Until then the web app must be fully responsive and installable as a PWA.
+Secure authentication via the OS secure store; device pairing and revocation as in Section 5.
+13. Data Model
+Extend the existing schema (keeping the existing tables that work) with: users, user_profiles, organisations, organisation_members, workspaces, roles, permissions, workflows, workflow_versions, triggers, workflow_executions, execution_steps, execution_events, approvals, connectors, connected_integrations, encrypted_credentials, devices (paired mobile devices), notifications, daily_reports, usage_records, subscription_plans, subscriptions, billing_events, audit_logs, system_metrics, admin_settings, support_tickets, backups.
+Use foreign keys, indexes, migrations and tenant scoping (workspace_id) on every tenant table, enforced in a single data-access layer and covered by tests. Large execution payloads are stored as files with redaction applied. Keep everything PostgreSQL-portable.
+14. Security
+Argon2id hashing; secure sessions and token rotation; MFA; RBAC with server-side checks; tenant and user isolation; OAuth2 + PKCE; encrypted credentials and local files; secret redaction in logs, payloads and AI prompts; CSRF protection; SSRF prevention (block private ranges, loopback, link-local and metadata addresses, re-validate redirects and DNS); rate limits; webhook signature verification and replay protection; file-type validation and malware scanning; secure mobile token storage; audit logging; automatic backups; data export and deletion.
+Treat emails, web pages, attachments, API responses and documents as untrusted content. Protect agents against prompt injection: wrap external content as data, validate every model-proposed action against a schema and policy, require approval for consequential actions, and never pass credentials into model context.
+Because the desktop hosts the data: document disk encryption (BitLocker/FileVault), OS firewall rules, a hardening checklist for exposing the backend on the LAN, and an explicit warning against exposing it to the internet without the secure remote mode.
+15. BYOK, Templates, Billing and Cloud Path
+BYOK. Users add their own OpenAI, Claude, Gemini, Groq, Mistral and other keys: encrypted storage, validation, provider and model selection, usage monitoring, cost estimation, rotation and deletion. No silent use of a platform-owned key; platform charges are always separate from third-party API costs.
+Templates. Email (Gmail to Sheets, summary to Telegram, categorisation, invoice extraction, follow-ups, email to CRM); Productivity (meeting notes to Notion, calendar to tasks, daily report, Drive organiser); Business (lead capture, CRM update, complaint classifier, sales follow-up); AI (research assistant, document Q&A, RAG assistant, report generator, multi-agent research); Website (change monitor, availability monitor, permitted form filling, public data extraction); Career (job discovery, scoring, resume tailoring, application tracking, interview prep). Users can install, customise, duplicate and share.
+Billing. Prepare plans (Free, Starter, Professional, Team, Business, Enterprise) and limits (active workflows, executions, concurrency, storage, browser automation, AI usage, members, retention). Do not invent prices until infrastructure costs are known.
+Future cloud mode. PostgreSQL, object storage, hosted backend and dedicated workers behind the same abstraction layers. Provide a written SQLite-to-PostgreSQL migration strategy. Migration is never automatic and needs explicit Super Admin approval.
+16. DETAILED PLAN — Phases and Acceptance Criteria
+Each phase ends with: tests run, issues fixed, functionality verified with evidence, changes documented, lists of completed and incomplete features, and a list of external credentials or approvals still needed. Do not start a phase until the previous gate passes.
+Phase 0 — Assessment (no code changes). Inspect the repository; report stack, features, data model, external calls (flag any client-side API keys), technical debt, and keep/refactor/replace decisions. Gate: I approve the assessment and any proposed deviation from this prompt.
+Phase 1 — Local foundation (est. 1–2 weeks). Local backend, SQLite with migrations, storage and queue abstractions, configurable data directory, secure Super Admin bootstrap, authentication, sessions, roles, credential vault, audit log, backup and restore, privacy/settings page, .env.example. Acceptance: data persists across restarts; a backup restores into a clean install; admin password exists only as an Argon2id hash; cross-user access test returns denial; no key in browser code or logs.
+Phase 2 — Integration framework (Priority 1, est. 2–3 weeks). Connector SDK and validator, request templates, auth handlers, OAuth framework, pagination, error classification, rate limits, SSRF guard, visual API builder, OpenAPI import, connection tester, marketplace shell. Acceptance: connect an arbitrary public REST API through the UI without code; import an OpenAPI spec and call a generated action; SSRF tests against localhost and metadata addresses fail safely.
+Phase 3 — Workflow builder and engine (Priority 2, est. 3–4 weeks). Canvas, node schemas, validation, drafts, publish, versions and rollback, worker, queue, node execution, retries, timeouts, cancellation, webhooks, schedules, logic nodes, approval node, execution history and logs, retry failed step, missed-run policy. Acceptance: a six-node workflow (webhook, HTTP, IF, transform, HTTP, approval) runs end to end; killing the worker mid-run resumes without duplicate side effects; a duplicate webhook produces one execution; exhausted retries land in the dead-letter queue.
+Phase 4 — Beta connectors, admin and reports (Priority 3, est. 3–5 weeks). Gmail, Google Sheets, OpenAI with BYOK, Telegram; Drive, Docs and Calendar next. /admin overview, user and workflow management, activity log, Daily Automation Reports with CSV/PDF export, basic analytics and system health. Acceptance: the end-to-end scenario (Gmail trigger, AI extraction, Sheets write, Telegram notification, approval, execution record) passes in an authorised test account; sending email requires approval by default; the daily report matches the underlying execution records exactly; admin views expose no secrets or message contents.
+Gate: private beta on my desktop (LAN access for test users, backup restore rehearsed, security checklist in Section 14 passed).
+Phase 5 — AI Agent Studio and natural-language builder (Priority 4). Claude and Gemini providers, NL-to-workflow with validation and safe test, agents with bounded tools, AI Connector Builder, MCP client, RAG and document processing.
+Phase 6 — Browser automation (Priority 5). Playwright workers, isolated sessions, adapters, domain policies, human verification, evidence capture.
+Phase 7 — Mobile app. Expo app with pairing, authentication, dashboard, workflow controls, approvals, reports, push notifications, admin access; Android build first, then iOS.
+Phase 8 — Marketplace expansion and Career Agent. Microsoft 365, Slack, Teams, WhatsApp, CRMs, databases, more connectors via the SDK, then the Career Agent module.
+Phase 9 — SaaS readiness. Multi-tenancy hardening, subscriptions, usage limits, optional cloud mode and migration tooling, monitoring, security review.
+Phase 10 — Public release. Production infrastructure, app-store preparation, privacy policy, terms of service, final security review.
+17. Testing Requirements
+• Web: registration, login, workflow creation and execution, integration connection, daily reports, admin access, user management.
+• Admin: provisioning, permission checks, statistics, reports, CSV/PDF exports, audit logs, monitoring.
+• Local storage: persistence after restart, migrations, backup, restore, files in the configured directory, no silent cloud writes (verify with network inspection).
+• Security: unauthorised admin access blocked, cross-user and cross-tenant access blocked, credentials redacted, invalid sessions rejected, admin actions logged, prompt-injection fixtures.
+• Automation: success, failure, retry, timeout, cancellation, duplicate webhook, worker restart, approval and resume, expired OAuth token, rate limit, provider downtime.
+• Mobile (Phase 7): Android and iOS login, dashboard, workflow controls, push notifications, reports, LAN access and device revocation.
+Never claim an integration or feature works without evidence from a real test.
+18. What I Must Provide or Approve
+• A local .env with the admin password (AIFLOW_ADMIN_INITIAL_PASSWORD); never pasted into chat or committed.
+• A Google Cloud project with OAuth consent screen and Gmail, Sheets, Drive and Calendar APIs enabled. Gmail scopes are restricted: public launch needs Google verification and possibly a security assessment; the beta can run in testing mode with listed test users.
+• API keys for OpenAI (and later Claude, Gemini), a Telegram bot token from BotFather.
+• For test users outside my Wi-Fi: a VPN such as Tailscale or an approved tunnel.
+• For mobile release: Apple Developer and Google Play developer accounts; push notification setup.
+• Approval of any deviation from this prompt before it is implemented.
+19. Final Development Instructions
+Start with Phase 0 and deliver: architecture assessment, existing feature inventory, missing feature inventory, recommended project structure, database design, local storage design, security plan and phase plan. After I approve, implement directly in the existing project, phase by phase.
+Do not stop at design documents. Do not build static dashboards or replace real data with fake analytics. Do not hardcode passwords or keys. Do not claim deployment, integration or app-store success without verification.
+Ultimate vision: AIFlow becomes a universal AI automation operating system. Users connect almost any authorised website, API, AI model or application and automate their work from one platform. The web app, mobile app, engine and admin dashboard work together, and during private testing my desktop is the primary data host, so the Super Admin can see who is using the application, which automations ran, what was completed each day, what failed, and how the platform is performing. Build a real, secure, extensible product, not a demonstration.

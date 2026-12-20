@@ -1,0 +1,188 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Workspace and user profile settings isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "workspaceName": { "type": "string", "description": "Active workspace display name." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "planTier": { "type": "string", "enum": ["Free", "Starter", "Pro", "Team"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "workspaceName", "displayName", "planTier", "createdAt", "updatedAt"]
+    },
+    "Workflow": {
+      "title": "Workflow",
+      "description": "Declarative automation workflow definition with serialized node graph and execution metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "ACTIVE", "PAUSED"] },
+        "triggerType": { "type": "string", "enum": ["MANUAL", "WEBHOOK", "SCHEDULE", "GMAIL", "SHEETS", "TELEGRAM"] },
+        "scheduleExpr": { "type": "string" },
+        "nodesJson": { "type": "string" },
+        "edgesJson": { "type": "string" },
+        "version": { "type": "integer" },
+        "runCount": { "type": "integer" },
+        "lastRunStatus": { "type": "string", "enum": ["NEVER", "SUCCESS", "FAILED", "AWAITING_APPROVAL", "RUNNING"] },
+        "requiresApproval": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "description", "status", "triggerType", "nodesJson", "edgesJson", "version", "runCount", "lastRunStatus", "requiresApproval", "createdAt", "updatedAt"]
+    },
+    "Execution": {
+      "title": "Execution",
+      "description": "Execution record and redacted per-node logs for a workflow run.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "workflowId": { "type": "string" },
+        "workflowName": { "type": "string" },
+        "mode": { "type": "string", "enum": ["TEST", "LIVE"] },
+        "status": { "type": "string", "enum": ["RUNNING", "AWAITING_APPROVAL", "SUCCESS", "FAILED", "CANCELLED"] },
+        "triggerSummary": { "type": "string" },
+        "nodeLogsJson": { "type": "string" },
+        "totalDurationMs": { "type": "integer" },
+        "errorSummary": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workflowId", "workflowName", "mode", "status", "triggerSummary", "nodeLogsJson", "totalDurationMs", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "Approval": {
+      "title": "Approval",
+      "description": "Human-in-the-loop approval gate for consequential workflow side effects.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "executionId": { "type": "string" },
+        "workflowId": { "type": "string" },
+        "workflowName": { "type": "string" },
+        "nodeId": { "type": "string" },
+        "nodeLabel": { "type": "string" },
+        "sideEffectLevel": { "type": "string", "enum": ["WRITE", "DESTRUCTIVE", "EXTERNAL_MESSAGE"] },
+        "payloadPreview": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "decisionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "executionId", "workflowId", "workflowName", "nodeId", "nodeLabel", "sideEffectLevel", "payloadPreview", "status", "createdAt", "updatedAt"]
+    },
+    "Connector": {
+      "title": "Connector",
+      "description": "Declarative connector definition from native catalog, OpenAPI import, or AI Connector Builder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "key": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["API", "AI", "COMMUNICATION", "PRODUCTIVITY", "CRM", "DATABASE", "WEB", "CAREER"] },
+        "description": { "type": "string" },
+        "baseUrl": { "type": "string" },
+        "authType": { "type": "string", "enum": ["NONE", "API_KEY", "BEARER", "BASIC", "CUSTOM_HEADER", "OAUTH2"] },
+        "actionsJson": { "type": "string" },
+        "status": { "type": "string", "enum": ["CONNECTED", "AVAILABLE", "ERROR"] },
+        "source": { "type": "string", "enum": ["NATIVE", "CUSTOM", "OPENAPI", "AI_BUILT", "MCP"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "key", "name", "category", "description", "baseUrl", "authType", "actionsJson", "status", "source", "createdAt", "updatedAt"]
+    },
+    "CredentialMeta": {
+      "title": "CredentialMeta",
+      "description": "Non-secret credential vault metadata. Actual secrets are encrypted locally via Android Keystore AES-256-GCM.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "provider": { "type": "string" },
+        "label": { "type": "string" },
+        "authType": { "type": "string", "enum": ["API_KEY", "BEARER", "BASIC", "CUSTOM_HEADER", "OAUTH2"] },
+        "keyHint": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "NEEDS_ROTATION", "REVOKED"] },
+        "scopes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "provider", "label", "authType", "keyHint", "keyVersion", "status", "scopes", "createdAt", "updatedAt"]
+    },
+    "AiAgent": {
+      "title": "AiAgent",
+      "description": "Configured autonomous AI agent with bounded tools, budgets, and approval policy.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "objective": { "type": "string" },
+        "systemInstructions": { "type": "string" },
+        "provider": { "type": "string", "enum": ["GEMINI", "OPENAI", "ANTHROPIC", "GROQ", "MISTRAL"] },
+        "modelName": { "type": "string" },
+        "temperature": { "type": "number" },
+        "maxTokens": { "type": "integer" },
+        "allowedTools": { "type": "array" },
+        "requiresApproval": { "type": "boolean" },
+        "executionBudgetUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "description", "objective", "systemInstructions", "provider", "modelName", "temperature", "maxTokens", "allowedTools", "requiresApproval", "executionBudgetUsd", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and execution audit log with secret redaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "summary": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARN", "SECURITY"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "target", "summary", "severity", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user workspace profile."
+    },
+    "/users/{userId}/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/Workflow" },
+      "description": "User-owned automation workflows."
+    },
+    "/users/{userId}/executions/{executionId}": {
+      "schema": { "$ref": "#/entities/Execution" },
+      "description": "Workflow execution runs and redacted logs."
+    },
+    "/users/{userId}/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/Approval" },
+      "description": "Pending and decided human-approval requests."
+    },
+    "/users/{userId}/connectors/{connectorId}": {
+      "schema": { "$ref": "#/entities/Connector" },
+      "description": "Custom, OpenAPI, MCP, and connected integration definitions."
+    },
+    "/users/{userId}/credentials/{credentialId}": {
+      "schema": { "$ref": "#/entities/CredentialMeta" },
+      "description": "Non-secret credential vault metadata."
+    },
+    "/users/{userId}/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/AiAgent" },
+      "description": "Configured AI agents with bounded tools and approval policies."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only redacted audit trail."
+    }
+  }
+}

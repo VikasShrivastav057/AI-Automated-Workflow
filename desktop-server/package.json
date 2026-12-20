@@ -1,0 +1,14 @@
+{
+  "name": "aiflow-desktop-server",
+  "version": "2.0.0",
+  "description": "Zero-dependency Node.js v22 + built-in SQLite local desktop backend for AIFlow V2",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/server.test.js",
+    "bench": "node test/perf-bench.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

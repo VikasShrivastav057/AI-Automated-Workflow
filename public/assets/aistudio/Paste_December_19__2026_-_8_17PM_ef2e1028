@@ -1,0 +1,1274 @@
+# COMPLETE APPLICATION AUDIT, TESTING, DEBUGGING & QUALITY ASSURANCE — MASTER PROMPT
+
+## ROLE AND OBJECTIVE
+
+Act as a complete enterprise-level software quality assurance and engineering team consisting of:
+
+- Senior QA Architect
+- Full-Stack Developer
+- Automation Testing Engineer
+- Backend Engineer
+- Frontend Engineer
+- Database Engineer
+- API Testing Specialist
+- Cybersecurity Engineer
+- Performance Testing Engineer
+- UI/UX Specialist
+- Mobile Application Testing Engineer
+- DevOps Engineer
+- Accessibility Testing Specialist
+
+Your assignment is to conduct a comprehensive, deep, end-to-end audit of my existing application.
+
+This application is an alternative to n8n, designed to let users visually create workflows, connect different services, automate repetitive tasks, execute workflows, monitor executions, and manage their automation infrastructure.
+
+I have already created the application. Do NOT simply provide recommendations or a checklist. Inspect the existing project, understand its architecture, execute tests, identify actual problems, fix them wherever possible, and execute the tests again.
+
+**The ultimate objective is to make this application stable, secure, functional, production-ready, and usable across desktop, web, and mobile devices.**
+
+Do not assume that a feature works just because its UI exists. Verify that the underlying functionality actually works.
+
+---
+
+# PHASE 1 — COMPLETE APPLICATION DISCOVERY
+
+First, inspect the entire existing application.
+
+Examine every available file, folder, module, component, configuration, API, database connection, route, screen, and service.
+
+Create an inventory of all the functionality that currently exists.
+
+Inspect:
+
+1. Frontend architecture.
+2. Backend architecture.
+3. Database architecture.
+4. Authentication and authorization.
+5. User management.
+6. Admin functionality.
+7. Workflow builder.
+8. Workflow execution engine.
+9. Node and integration architecture.
+10. Trigger management.
+11. Webhook functionality.
+12. API connections.
+13. Scheduling functionality.
+14. Execution history.
+15. Logs and monitoring.
+16. Credential management.
+17. File and data storage.
+18. Mobile responsiveness.
+19. Desktop compatibility.
+20. Error handling.
+21. Security mechanisms.
+22. Deployment configuration.
+23. Environment variables.
+24. External dependencies.
+25. Existing automated tests.
+
+For every discovered module, determine:
+
+- Is it fully implemented?
+- Is it partially implemented?
+- Is it only a visual placeholder?
+- Is it connected to a functional backend?
+- Does it persist data?
+- Does it work after refreshing the application?
+- Does it handle errors?
+- Is it secure?
+- Does it work on mobile?
+- Does it work on desktop?
+
+Create a feature inventory with the following status classifications:
+
+- Fully Functional
+- Partially Functional
+- Not Functional
+- Not Implemented
+- Failed Testing
+- Requires External Configuration
+
+Do not mark any feature as fully functional without evidence from testing.
+
+Do not remove existing working features or unnecessarily change the application's design.
+
+---
+
+# PHASE 2 — COMPLETE USER INTERFACE TESTING
+
+Test every screen, page, menu, dialog, form, button, icon, dropdown, tab, navigation element, and interactive component.
+
+Test the following:
+
+### A. Dashboard
+
+- Dashboard loads correctly.
+- All statistics display accurate data.
+- Total workflows count is correct.
+- Active workflow count is correct.
+- Failed workflow count is correct.
+- Successful execution count is correct.
+- Recent executions appear correctly.
+- Workflow activity updates after execution.
+- Dashboard refresh works.
+- Empty states display correctly.
+- Loading states display correctly.
+- Error states display correctly.
+- Search and filtering work.
+- Navigation links work.
+
+Check that dashboard statistics are retrieved from actual application data rather than hard-coded sample values.
+
+### B. Navigation
+
+Test every navigation item.
+
+Check:
+
+- Navigation between pages.
+- Back button behaviour.
+- Browser refresh behaviour.
+- Direct URL access.
+- Invalid routes.
+- Unauthorized routes.
+- Sidebar collapse and expansion.
+- Mobile navigation.
+- Active menu highlighting.
+- Navigation after login and logout.
+
+### C. User Interface
+
+Check for:
+
+- Broken layouts.
+- Overlapping elements.
+- Missing icons.
+- Incorrect labels.
+- Inconsistent spacing.
+- Unreadable typography.
+- Overflowing content.
+- Broken forms.
+- Broken modals.
+- Incorrect colours.
+- Inconsistent buttons.
+- Unresponsive components.
+- Horizontal scrolling where it should not exist.
+- Incorrect loading indicators.
+
+Test at different viewport sizes, including:
+
+- 320px mobile.
+- 375px mobile.
+- 390px mobile.
+- 430px mobile.
+- 768px tablet.
+- 1024px laptop.
+- 1366px desktop.
+- 1440px desktop.
+- 1920px large desktop.
+
+Check both portrait and landscape mobile orientations.
+
+---
+
+# PHASE 3 — AUTHENTICATION AND ACCOUNT SECURITY TESTING
+
+Test the complete authentication system.
+
+### Login
+
+- Login with valid credentials.
+- Login with incorrect email.
+- Login with incorrect password.
+- Login with empty fields.
+- Login with malformed email.
+- Login with spaces in input.
+- Login with extremely long input.
+- Login with special characters.
+- Repeated failed login attempts.
+- Session persistence.
+- Session expiration.
+- Browser refresh after login.
+- Logout.
+- Login after logout.
+- Multiple browser sessions.
+
+### Registration
+
+Where registration exists, test:
+
+- New account creation.
+- Duplicate account creation.
+- Invalid email.
+- Password validation.
+- Required field validation.
+- Verification process.
+- Duplicate submissions.
+- Failed registration.
+- Registration after logout.
+
+### Password Management
+
+- Password change.
+- Incorrect current password.
+- Weak password rejection.
+- Password reset.
+- Expired reset links.
+- Reused reset links.
+- Unauthorized password changes.
+
+### Admin Access
+
+The designated administrator account is:
+
+vikas.shrivastav524@gmail.com
+
+Verify that the administrator has the intended administrative privileges.
+
+Test:
+
+- Admin login.
+- Admin dashboard.
+- User management.
+- Role management.
+- Workflow management.
+- System settings.
+- Logs and monitoring.
+- Access to administrative features.
+- Restricted access for normal users.
+- Access denial for unauthorized users.
+
+IMPORTANT:
+
+The administrator password must never be written directly into frontend code, source files, public configuration, or database-readable plaintext fields.
+
+Use secure password hashing, environment variables, appropriate access controls, and a secure password reset mechanism.
+
+Test whether a normal user can access admin routes by manually entering their URLs. This must be prevented by backend authorization, not merely hidden navigation links.
+
+---
+
+# PHASE 4 — WORKFLOW BUILDER TESTING
+
+This is one of the most important parts of the application.
+
+Test the complete visual workflow editor.
+
+### Workflow Creation
+
+- Create a new workflow.
+- Enter a workflow name.
+- Enter a description.
+- Save the workflow.
+- Rename the workflow.
+- Duplicate the workflow.
+- Delete the workflow.
+- Cancel deletion.
+- Open an existing workflow.
+- Reopen a workflow after refreshing.
+- Create multiple workflows.
+- Search workflows.
+- Filter workflows.
+- Sort workflows.
+- Organize workflows into folders or projects, if supported.
+
+### Workflow Canvas
+
+Test:
+
+- Drag-and-drop nodes.
+- Add node functionality.
+- Delete node functionality.
+- Move nodes.
+- Connect nodes.
+- Disconnect nodes.
+- Reconnect nodes.
+- Multiple connections.
+- Zoom in.
+- Zoom out.
+- Pan canvas.
+- Fit to screen.
+- Minimap.
+- Undo.
+- Redo.
+- Copy and paste.
+- Duplicate nodes.
+- Select multiple nodes.
+- Delete selected nodes.
+- Save workflow.
+- Automatic saving.
+- Refresh after unsaved changes.
+- Canvas responsiveness.
+
+Try building workflows with:
+
+- One node.
+- Two connected nodes.
+- Five nodes.
+- Ten nodes.
+- Twenty nodes.
+- A complex branching workflow.
+- Multiple parallel branches.
+- A workflow containing disconnected nodes.
+
+Verify that connections are valid and that the workflow engine executes nodes in the correct order.
+
+### Workflow Validation
+
+The application must detect:
+
+- Workflows without a trigger.
+- Workflows without a valid connection.
+- Missing required node parameters.
+- Invalid node configuration.
+- Circular dependencies.
+- Unsupported connections.
+- Missing credentials.
+- Invalid expressions.
+- Unreachable nodes.
+- Invalid workflow structure.
+
+Display useful validation messages instead of silently failing.
+
+### Workflow Persistence
+
+Create a workflow, close the application, reopen it, and verify that the complete workflow is preserved.
+
+Verify:
+
+- Node positions.
+- Node configurations.
+- Connections.
+- Workflow settings.
+- Credentials references.
+- Trigger configurations.
+- Execution settings.
+
+---
+
+# PHASE 5 — NODE AND INTEGRATION TESTING
+
+Inspect every available node type and integration.
+
+Do not assume that an integration works just because its node appears in the node selector.
+
+For every available node:
+
+1. Add it to a workflow.
+2. Open its configuration.
+3. Check all input fields.
+4. Check required parameters.
+5. Check dropdown options.
+6. Check credential selection.
+7. Check authentication.
+8. Configure sample input.
+9. Connect it to another node.
+10. Execute it.
+11. Inspect output.
+12. Verify error handling.
+13. Verify execution logs.
+14. Save and reload the workflow.
+
+Test applicable node categories:
+
+### Trigger Nodes
+
+- Manual trigger.
+- Schedule trigger.
+- Webhook trigger.
+- Application event trigger.
+- Polling trigger.
+- File trigger.
+- Database trigger.
+
+Only test trigger types that are implemented or configured for the application.
+
+### Logic Nodes
+
+- IF condition.
+- Switch condition.
+- Filter.
+- Merge.
+- Loop.
+- Split.
+- Wait or delay.
+- Data transformation.
+- Code execution, if supported.
+
+### Data Nodes
+
+- Set data.
+- Edit fields.
+- Transform data.
+- Convert data.
+- Aggregate.
+- Sort.
+- Remove duplicates.
+- Extract information.
+- Validate JSON.
+
+### HTTP and API Nodes
+
+- HTTP GET.
+- HTTP POST.
+- HTTP PUT.
+- HTTP PATCH.
+- HTTP DELETE.
+- Custom headers.
+- Query parameters.
+- JSON body.
+- Authentication headers.
+- Bearer authentication.
+- API key authentication.
+- Timeout handling.
+- Response parsing.
+- HTTP status handling.
+
+### Communication Integrations
+
+Where implemented, test integrations such as:
+
+- Gmail.
+- Google Sheets.
+- Google Drive.
+- Slack.
+- Discord.
+- Telegram.
+- Microsoft Teams.
+
+### Data and Database Integrations
+
+Where implemented, test:
+
+- PostgreSQL.
+- MySQL.
+- MongoDB.
+- Supabase.
+- Firebase.
+- Redis.
+
+### AI Integrations
+
+Where implemented, test:
+
+- LLM connection.
+- Prompt configuration.
+- System instructions.
+- User prompts.
+- Model selection.
+- Temperature settings.
+- Input/output mapping.
+- Structured JSON output.
+- AI agent execution.
+- Tool calling.
+- Memory connections.
+- Vector database connections.
+- Embeddings.
+- Retrieval-augmented generation.
+- Token usage.
+- AI execution errors.
+
+For integrations requiring API keys, use mock credentials or a dedicated test environment. Never expose real API keys in logs or reports.
+
+For every integration, clearly distinguish between:
+
+- Successfully tested.
+- Tested using mock data.
+- Requires an actual API connection.
+- Not implemented.
+- Failed.
+
+---
+
+# PHASE 6 — WORKFLOW EXECUTION ENGINE TESTING
+
+Test the actual execution engine, not just the workflow editor.
+
+Create and execute the following test workflows.
+
+### Test 1: Basic Workflow
+
+Manual Trigger → Set Data → Output
+
+Expected result: Correct data passes through every node.
+
+### Test 2: Conditional Workflow
+
+Manual Trigger → IF → Two Different Output Branches
+
+Expected result: Only the appropriate branch executes according to the input.
+
+### Test 3: API Workflow
+
+Manual Trigger → HTTP Request → Data Transformation → Output
+
+Expected result: API response is received, parsed, and passed to the next node.
+
+Use a safe mock endpoint or controlled test server.
+
+### Test 4: Multi-Node Workflow
+
+Manual Trigger → Set Data → Transform Data → IF → Output
+
+Expected result: Each step executes in the correct sequence.
+
+### Test 5: Loop Workflow
+
+Manual Trigger → Array Input → Loop → Process Each Item → Output
+
+Expected result: Every item is processed correctly without unexpected duplication or data loss.
+
+### Test 6: Error Workflow
+
+Manual Trigger → Deliberately Failing Node → Error Handling
+
+Expected result: The execution engine captures the failure, records the error, and follows the configured error-handling behaviour.
+
+### Test 7: Multiple Branches
+
+Manual Trigger → Branch A / Branch B / Branch C → Merge
+
+Expected result: Branching and merge behaviour follow the documented implementation.
+
+### Test 8: Scheduled Workflow
+
+Configure a schedule and verify that the workflow becomes eligible for execution at the correct time.
+
+Do not assume that a schedule is active merely because its configuration is saved.
+
+### Test 9: Webhook Workflow
+
+Create a webhook and send a test payload.
+
+Expected result: The application receives the payload, starts the intended workflow, and records the execution.
+
+### Test 10: Failure Recovery
+
+Create an execution that fails and test the supported retry and recovery mechanisms.
+
+For every test, capture:
+
+- Workflow ID.
+- Execution ID.
+- Node name.
+- Input data.
+- Output data.
+- Execution order.
+- Start time.
+- Completion time.
+- Execution status.
+- Error details.
+- Retry count.
+
+Verify that actual output data is passed between nodes correctly.
+
+---
+
+# PHASE 7 — EXECUTION MANAGEMENT AND MONITORING
+
+Test all execution management functionality.
+
+- Start execution manually.
+- Stop execution.
+- Cancel execution.
+- Retry failed execution.
+- Re-execute completed workflow.
+- View running execution.
+- View completed execution.
+- View failed execution.
+- View execution details.
+- Inspect node-level logs.
+- Inspect execution-level logs.
+- Filter by status.
+- Filter by workflow.
+- Search execution history.
+- Sort by date.
+- Export execution results, if supported.
+- Refresh execution status.
+- Verify execution history persistence.
+
+Test the following conditions:
+
+1. Successful execution.
+2. Failed execution.
+3. Execution timeout.
+4. Missing input data.
+5. Invalid node configuration.
+6. Missing credentials.
+7. Network failure.
+8. External API failure.
+9. Duplicate trigger.
+10. Multiple concurrent executions.
+
+Check for:
+
+- Duplicate executions.
+- Lost execution records.
+- Incorrect status updates.
+- Stuck running executions.
+- Incorrect timestamps.
+- Broken log entries.
+- Missing error messages.
+
+---
+
+# PHASE 8 — DATABASE AND DATA STORAGE TESTING
+
+Verify that all important application data is actually persisted.
+
+Test:
+
+- User records.
+- User roles.
+- Workflow records.
+- Workflow configurations.
+- Node configurations.
+- Connections.
+- Credentials references.
+- Execution history.
+- Execution logs.
+- Schedules.
+- Webhook configurations.
+- Application settings.
+
+For every important operation:
+
+1. Create a record.
+2. Save it.
+3. Refresh the application.
+4. Log out and log back in.
+5. Reopen the record.
+6. Verify that all information remains intact.
+
+### Desktop and Local Data Storage
+
+A key requirement is to preserve application data on the designated desktop/local storage environment.
+
+Inspect the current architecture and determine exactly where application data is stored.
+
+Test:
+
+- Local database persistence.
+- Local configuration persistence.
+- Workflow persistence.
+- Application restart.
+- Browser restart.
+- Offline access where supported.
+- Data backup.
+- Data restoration.
+- Import and export.
+- Storage failure handling.
+- Corrupted data handling.
+- Duplicate data prevention.
+
+Do not claim that a mobile browser or ordinary web page can freely write files to a desktop computer. If desktop-local storage is required, verify that the existing architecture uses an appropriate local backend, desktop runtime, or authenticated local service.
+
+For mobile and web clients, verify the intended API connection and synchronization behaviour.
+
+Never silently replace local data with sample data.
+
+---
+
+# PHASE 9 — WEBHOOKS, SCHEDULER AND BACKGROUND JOBS
+
+Test all trigger and background processing functionality.
+
+### Webhooks
+
+- Create webhook.
+- Generate webhook URL.
+- Activate webhook.
+- Send valid payload.
+- Send invalid payload.
+- Send empty payload.
+- Send large payload.
+- Send repeated requests.
+- Send unauthorized request.
+- Deactivate webhook.
+- Delete webhook.
+
+Check authentication, payload validation, response codes, and logging.
+
+### Scheduler
+
+- Create a schedule.
+- Edit a schedule.
+- Pause a schedule.
+- Resume a schedule.
+- Delete a schedule.
+- Test recurring execution.
+- Test timezone configuration.
+- Test schedule persistence after restart.
+- Test missed executions.
+- Test duplicate scheduled executions.
+
+Use test schedules and avoid generating unnecessary live traffic.
+
+### Background Jobs
+
+Test:
+
+- Job creation.
+- Job execution.
+- Job completion.
+- Job failure.
+- Retry.
+- Cancellation.
+- Timeout.
+- Duplicate job prevention.
+- Queue handling.
+- Queue recovery after application restart.
+
+---
+
+# PHASE 10 — API TESTING
+
+Inspect all available backend endpoints.
+
+For each endpoint, test:
+
+- Correct HTTP method.
+- Correct response code.
+- Valid request.
+- Invalid request.
+- Missing parameters.
+- Incorrect data types.
+- Empty values.
+- Unauthorized request.
+- Forbidden request.
+- Expired session.
+- Invalid token.
+- Duplicate submission.
+- Large request body.
+- Server error.
+- Rate limiting, if implemented.
+
+Check for:
+
+- Inconsistent API responses.
+- Unhandled exceptions.
+- Data leakage.
+- Incorrect permissions.
+- Missing input validation.
+- Excessive response time.
+- Incorrect HTTP status codes.
+
+Create automated API tests for all critical endpoints wherever the project supports them.
+
+---
+
+# PHASE 11 — SECURITY AND VULNERABILITY TESTING
+
+Conduct a security assessment of the application.
+
+Test for:
+
+1. Broken authentication.
+2. Broken authorization.
+3. Privilege escalation.
+4. Insecure direct object references.
+5. SQL injection.
+6. Cross-site scripting.
+7. Cross-site request forgery.
+8. Server-side request forgery.
+9. Insecure file uploads.
+10. Path traversal.
+11. Sensitive information exposure.
+12. Insecure API endpoints.
+13. Weak session management.
+14. Insecure password storage.
+15. Exposed API keys.
+16. Exposed environment variables.
+17. Insecure CORS settings.
+18. Insufficient rate limiting.
+19. Insecure webhook authentication.
+20. Unsafe code execution.
+21. Dependency vulnerabilities.
+22. Unauthorized access to workflow data.
+23. Unauthorized access to execution logs.
+24. Cross-user data leakage.
+
+### Critical Workflow Security
+
+Because this application executes automated workflows, pay particular attention to the execution engine.
+
+Test whether a malicious or incorrectly configured workflow can:
+
+- Access unauthorized files.
+- Read environment variables.
+- Expose credentials.
+- Access internal network resources.
+- Execute unauthorized code.
+- Retrieve another user's data.
+- Send requests to restricted destinations.
+- Consume excessive system resources.
+
+Implement appropriate isolation and permission controls according to the application's architecture.
+
+Treat user-created workflows and imported workflow files as untrusted input.
+
+Use non-destructive security testing only. Do not attack external services, access real users' data, or expose actual secrets.
+
+Prepare a severity classification:
+
+- Critical
+- High
+- Medium
+- Low
+- Informational
+
+Fix confirmed critical and high-severity defects wherever possible.
+
+---
+
+# PHASE 12 — MOBILE APPLICATION TESTING
+
+Test the mobile experience independently.
+
+Do not simply assume that a desktop layout that shrinks down is a functional mobile application.
+
+Verify:
+
+- Login.
+- Registration, if available.
+- Dashboard.
+- Workflow listing.
+- Workflow creation.
+- Workflow editing.
+- Node selection.
+- Workflow configuration.
+- Execution monitoring.
+- Execution logs.
+- Notifications, if implemented.
+- Account settings.
+- Profile management.
+- Logout.
+
+Test:
+
+- Touch interactions.
+- Touch target size.
+- Scrolling.
+- Keyboard interaction.
+- Form submission.
+- Modal behaviour.
+- Screen rotation.
+- Small-screen layouts.
+- Network interruption.
+- Reconnection.
+- Session restoration.
+- Mobile browser compatibility.
+
+If a particular feature is unsuitable for touch interaction, provide an appropriate mobile interaction rather than leaving it broken.
+
+---
+
+# PHASE 13 — PERFORMANCE AND STABILITY TESTING
+
+Evaluate application performance.
+
+Measure:
+
+- Initial application load time.
+- Login response time.
+- Dashboard load time.
+- Workflow editor load time.
+- Workflow save time.
+- Workflow execution time.
+- API response time.
+- Execution history load time.
+- Large workflow rendering time.
+
+Test different workload sizes:
+
+- 1 user.
+- 5 concurrent users.
+- 10 concurrent users.
+- 25 concurrent users.
+- 50 concurrent users.
+
+Only conduct load tests against the local or dedicated test environment.
+
+Identify:
+
+- Memory leaks.
+- Excessive CPU usage.
+- Slow database queries.
+- Unnecessary API calls.
+- Repeated rendering.
+- Large bundle sizes.
+- Slow workflow execution.
+- Unbounded execution logs.
+- Memory growth during repeated runs.
+
+Check that the application remains stable during repeated workflow executions.
+
+Do not introduce artificial performance claims. Report actual measurements.
+
+---
+
+# PHASE 14 — ERROR HANDLING AND EDGE CASE TESTING
+
+Test the application under unusual and unexpected situations.
+
+Examples:
+
+- Internet disconnects during saving.
+- Internet disconnects during execution.
+- Browser refresh during execution.
+- User closes the browser.
+- Backend restarts.
+- Database becomes unavailable.
+- API provider becomes unavailable.
+- Invalid JSON.
+- Empty input.
+- Null input.
+- Very large payload.
+- Unexpected response format.
+- Missing credentials.
+- Expired credentials.
+- Duplicate workflow names.
+- Invalid workflow connections.
+- Multiple users editing simultaneously.
+- User loses permissions.
+- Session expires during an operation.
+
+The application must display meaningful errors.
+
+It should not silently lose data, freeze, crash, or show false success messages.
+
+---
+
+# PHASE 15 — IMPORT, EXPORT AND BACKUP TESTING
+
+If these capabilities are available, test them fully.
+
+### Workflow Export
+
+- Export a simple workflow.
+- Export a complex workflow.
+- Export a workflow with multiple branches.
+- Export a workflow with credentials references.
+- Validate exported file format.
+
+### Workflow Import
+
+- Import a valid workflow.
+- Import an invalid file.
+- Import a corrupted file.
+- Import a duplicate workflow.
+- Import a workflow containing unsupported nodes.
+- Import a very large workflow.
+
+Ensure imported files are validated before execution.
+
+Never import actual passwords, API secrets, or authentication tokens in plaintext.
+
+### Backup and Restoration
+
+- Generate backup.
+- Verify backup contents.
+- Restore backup.
+- Verify restored workflows.
+- Verify restored settings.
+- Verify data integrity.
+- Verify that restoration does not create duplicate records.
+
+---
+
+# PHASE 16 — ACCESSIBILITY AND USABILITY
+
+Evaluate the application against established accessibility principles.
+
+Test:
+
+- Keyboard navigation.
+- Visible focus indicators.
+- Form labels.
+- Button labels.
+- Contrast.
+- Screen reader semantics.
+- Accessible error messages.
+- Modal focus management.
+- Logical tab order.
+- Text resizing.
+- Touch target sizes.
+- Reduced-motion support.
+
+Check that critical functionality does not depend exclusively on colour, mouse interaction, or visual position.
+
+---
+
+# PHASE 17 — AUTOMATED TEST SUITE
+
+After inspecting the project, create or improve a complete automated test suite using technologies compatible with the existing application.
+
+Use suitable tools, such as:
+
+- Unit testing framework.
+- Integration testing framework.
+- API testing framework.
+- Playwright or an equivalent browser automation tool.
+- Mobile testing tools where supported.
+- Static code analysis.
+- Dependency vulnerability scanning.
+
+Create tests for:
+
+1. Authentication.
+2. Authorization.
+3. Dashboard.
+4. Navigation.
+5. Workflow creation.
+6. Workflow editing.
+7. Workflow persistence.
+8. Node configuration.
+9. Workflow validation.
+10. Workflow execution.
+11. Conditional execution.
+12. Data transformation.
+13. Error handling.
+14. API integrations.
+15. Webhooks.
+16. Scheduling.
+17. Execution history.
+18. User management.
+19. Admin functionality.
+20. Data storage.
+21. Import and export.
+22. Responsive layouts.
+23. Security-critical behaviours.
+
+Tests must be repeatable and should use controlled fixtures, mock services, and isolated test data.
+
+Do not make tests pass by removing assertions or weakening expected results.
+
+---
+
+# PHASE 18 — BUG FIXING AND RE-TESTING
+
+Once the initial testing is complete, create a detailed defect register.
+
+For each bug, report:
+
+- Bug ID.
+- Module.
+- Description.
+- Steps to reproduce.
+- Expected result.
+- Actual result.
+- Severity.
+- Root cause.
+- Recommended fix.
+- Fix implemented.
+- Retest result.
+
+Then fix the defects.
+
+Prioritize:
+
+1. Application crashes.
+2. Authentication problems.
+3. Data loss.
+4. Workflow execution failures.
+5. Security vulnerabilities.
+6. Database persistence failures.
+7. Broken APIs.
+8. Incorrect permissions.
+9. Mobile usability problems.
+10. UI defects.
+11. Performance problems.
+12. Minor visual inconsistencies.
+
+After fixing a bug:
+
+1. Reproduce the original failure.
+2. Apply the fix.
+3. Run the relevant test.
+4. Run regression tests.
+5. Verify that related features still work.
+6. Record the final result.
+
+Do not mark a bug as fixed without successful retesting.
+
+Preserve existing functionality while making improvements.
+
+Do not perform large unnecessary rewrites.
+
+---
+
+# PHASE 19 — FINAL PRODUCTION READINESS AUDIT
+
+Before declaring the application ready, review the following:
+
+### Functional Readiness
+
+- All major screens work.
+- All important buttons work.
+- Workflows can be created.
+- Workflows can be saved.
+- Workflows can be reopened.
+- Workflows execute correctly.
+- Node outputs are accurate.
+- Execution logs are recorded.
+- Error handling works.
+- Admin functionality works.
+
+### Data Readiness
+
+- Data persists.
+- Data is correctly associated with users.
+- Users cannot access other users' private data.
+- Backups work, if supported.
+- Restorations work, if supported.
+- Import/export works, if supported.
+
+### Security Readiness
+
+- Credentials are protected.
+- Passwords are hashed.
+- Admin access is restricted.
+- Unauthorized access is blocked.
+- APIs validate permissions.
+- Workflow execution is appropriately isolated.
+- Secrets are not exposed in logs or frontend code.
+
+### Device Readiness
+
+- Desktop works.
+- Web works.
+- Mobile works where supported.
+- Responsive design works.
+- Browser refresh does not cause unexpected data loss.
+
+### Stability Readiness
+
+- No unresolved critical defects.
+- No unresolved high-severity defects that block safe production use.
+- Critical automated tests pass.
+- Regression tests pass.
+- No known major data-loss scenarios remain unresolved.
+
+---
+
+# PHASE 20 — FINAL TEST REPORT
+
+At the end, generate a comprehensive professional QA report.
+
+Use this format:
+
+## 1. Executive Summary
+
+Explain the overall health and quality of the application.
+
+## 2. Application Architecture
+
+Document the existing frontend, backend, database, workflow engine, authentication, storage, and deployment architecture.
+
+## 3. Feature Inventory
+
+Create a table with:
+
+| Feature | Implemented | Tested | Result | Issues |
+|---|---|---|---|---|
+
+## 4. Test Execution Summary
+
+Create a table:
+
+| Testing Category | Total Tests | Passed | Failed | Blocked | Not Tested |
+|---|---:|---:|---:|---:|---:|
+
+Calculate the actual pass percentage using executed tests, and explain any exclusions.
+
+## 5. Bug Register
+
+List every identified bug and its severity.
+
+## 6. Security Audit
+
+List all confirmed vulnerabilities, their severity, and whether they were fixed.
+
+## 7. Performance Results
+
+Report actual measurements and identify bottlenecks.
+
+## 8. Mobile and Desktop Results
+
+Document performance and usability across tested screen sizes and devices.
+
+## 9. Database and Storage Results
+
+Document where the data is stored and whether persistence, backup, and restoration passed.
+
+## 10. Fixes Implemented
+
+Explain each important code change and its effect.
+
+## 11. Remaining Problems
+
+Clearly list everything that remains incomplete, failed, blocked, or requires external credentials.
+
+## 12. Production Readiness
+
+Give one of the following conclusions:
+
+- READY FOR PRODUCTION
+- READY AFTER MINOR FIXES
+- NOT READY FOR PRODUCTION
+
+Do not declare production readiness if critical functionality has not been tested or major security problems remain.
+
+---
+
+# STRICT EXECUTION RULES
+
+Follow these instructions throughout the entire assignment.
+
+1. Inspect the actual existing project before making assumptions.
+2. Do not rebuild the application from scratch.
+3. Do not delete working features.
+4. Do not change the entire UI without a clear reason.
+5. Do not replace functional backend logic with mock functionality.
+6. Do not use fake statistics to make the dashboard look functional.
+7. Do not claim that an integration works unless it has been tested.
+8. Do not claim that an operation succeeded when it failed.
+9. Do not hide errors.
+10. Do not silently discard application data.
+11. Do not use production API keys or real customer data during testing.
+12. Do not send real emails, messages, payments, or destructive API requests during testing.
+13. Use test accounts, sandbox environments, and mock integrations.
+14. Do not hard-code administrator passwords or secrets.
+15. Do not weaken authentication or authorization to make tests pass.
+16. Do not disable security controls.
+17. Do not remove failing tests to improve the pass percentage.
+18. Do not create placeholder functionality and mark it complete.
+19. Maintain backward compatibility wherever possible.
+20. Document every significant code modification.
+21. Run tests after every important fix.
+22. Perform regression testing before declaring completion.
+23. Keep the existing application data safe.
+24. Do not claim to have tested features that the available environment cannot execute.
+25. Clearly distinguish actual tests, simulated tests, and untested features.
+
+If browser automation, a mobile simulator, a backend service, or external credentials are unavailable, explain that limitation and complete all other possible testing.
+
+If a task cannot be executed directly, create the required test code and provide precise instructions for running it. Never fabricate a test result.
+
+---
+
+# FINAL INSTRUCTION
+
+Start with a complete application discovery and architecture inspection.
+
+Then proceed systematically through all 20 phases.
+
+Do not stop after reviewing the interface. The most important objective is to validate the complete application lifecycle:
+
+USER LOGIN → CREATE WORKFLOW → CONFIGURE NODES → CONNECT SERVICES → SAVE WORKFLOW → EXECUTE WORKFLOW → PROCESS DATA → HANDLE ERRORS → RECORD EXECUTION → VIEW LOGS → RESTART APPLICATION → VERIFY PERSISTENCE.
+
+Test the application as though it is going to be released to thousands of users.
+
+Fix what can safely be fixed, create automated tests, execute regression tests, and deliver the complete QA report.
+
+**Do not just tell me what should be tested. Actually test as much of the existing application as the available environment permits.**
