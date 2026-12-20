@@ -124,3 +124,18 @@ test("serverless JSON request parsing accepts pre-parsed bodies without consumin
   await assert.rejects(readJsonBody({headers:{},body:[],readableEnded:true}), /Expected a JSON object/);
   assert.deepEqual(await readJsonBody({headers:{},readableEnded:true}),{});
 });
+
+test("operator smoke verifies auth, two connected nodes, persistence, admin and logout exactly once", async () => {
+  const client=testClient(":memory:");
+  try {
+    const {runCloudSmokeTest}=require("../cloud-smoke");
+    const config={adminEmail:"qa@example.test",adminPassword:"QATestPassword!123"};
+    const {db,adminBoot}=await initializeCloudDatabase(client, config);
+    const app=createAiflowServer({db,adminBoot,cloud:true});
+    const input={id:"c".repeat(32),email:config.adminEmail,password:config.adminPassword};
+    assert.equal((await runCloudSmokeTest(app,input)).status,"PASS");
+    assert.equal(await runCloudSmokeTest(app,input),null);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM workflows").get()).count,1);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM sessions").get()).count,0);
+  } finally { client.close(); }
+});

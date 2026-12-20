@@ -1088,7 +1088,19 @@ async function cloudHandler(req, res) {
   try {
     if (!cloudAppPromise) {
       cloudAppPromise = require("./cloud-db").openCloudDatabase()
-        .then(({db, adminBoot}) => createAiflowServer({ db, adminBoot, cloud: true, allowLocalMock: false, allowedOrigins: "" }))
+        .then(async ({db, adminBoot}) => {
+          const app = createAiflowServer({ db, adminBoot, cloud: true, allowLocalMock: false, allowedOrigins: "" });
+          if (process.env.AIFLOW_CLOUD_SMOKE_TEST_ID && process.env.AIFLOW_ADMIN_PASSWORD) {
+            try {
+              await require("./cloud-smoke").runCloudSmokeTest(app, {
+                id: process.env.AIFLOW_CLOUD_SMOKE_TEST_ID,
+                email: adminBoot.email,
+                password: process.env.AIFLOW_ADMIN_PASSWORD,
+              });
+            } catch { console.warn("AIFlow production smoke test could not complete."); }
+          }
+          return app;
+        })
         .catch((error) => { cloudAppPromise = null; throw error; });
     }
     const app = await cloudAppPromise;

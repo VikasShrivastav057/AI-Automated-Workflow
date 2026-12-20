@@ -1,0 +1,65 @@
+"use strict";
+
+// Operator-only one-time verification. No network endpoint, external service
+// calls, or credential output. Uses the same server route handlers and cloud DB.
+async function runCloudSmokeTest(app, { id, email, password }) {
+  if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
+  const marker = "cloud_smoke_test:" + id;
+  const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
+  if (!claim.changes) return null;
+  const results = {};
+  let token = "";
+  function call(method, url, body, auth = token) {
+    return new Promise((resolve, reject) => {
+      const req = { method, url, headers: { host: "aiflow.internal", ...(auth ? {authorization:"Bearer "+auth} : {}) }, body, readableEnded: true, socket: {remoteAddress:"cloud-operator-check"} };
+      let status;
+      const res = { writeHead(code) { status=code; }, setHeader() {}, end(value) {
+        try { resolve({status, json:JSON.parse(value || "{}")}); } catch(err) {reject(err);}
+      }};
+      app.server.emit("request", req, res);
+    });
+  }
+  function expect(name, condition) {
+    results[name] = Boolean(condition);
+    if (!condition) throw new Error("Cloud smoke test failed at " + name);
+  }
+  let passed = false;
+  try {
+    const login = await call("POST","/api/auth/login",{email,password});
+    expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
+    token=login.json.token;
+    const unauthorized = await call("GET","/api/workflows",undefined,"");
+    expect("unauthorizedRejected", unauthorized.status === 401);
+    const created = await call("POST","/api/workflows",{
+      name:"QA — Cloud workflow verification",description:"Automated internal acceptance check; no external actions.",requiresApproval:false,
+      nodes:[{id:"t",label:"Manual Trigger",type:"MANUAL_TRIGGER",config:{samplePayload:"ok"}},{id:"x",label:"Transform",type:"TRANSFORM_JSON",config:{template:"QA: {{t.output}}"}}],
+      edges:[{id:"e",fromNodeId:"t",toNodeId:"x"}],
+    });
+    expect("workflowCreated", created.status === 201 && !!created.json.workflow?.id);
+    const wf=created.json.workflow.id;
+    const run = await call("POST","/api/workflows/"+wf+"/run",{});
+    expect("workflowRan", run.status === 200 && run.json.status === "SUCCESS");
+    const saved = await call("GET","/api/workflows/"+wf);
+    expect("workflowPersisted", saved.status === 200 && saved.json.workflow?.runCount === 1 && saved.json.workflow?.edges?.length === 1);
+    const history = await call("GET","/api/executions");
+    expect("executionLogged", history.status === 200 && history.json.executions.some(e=>e.id===run.json.executionId && e.status==="SUCCESS" && e.logs.length===2));
+    const admin=await call("GET","/api/admin/users");
+    expect("administratorAccess", admin.status===200);
+    passed=true;
+  } catch (err) {
+    // Report only the predefined stage booleans, never exception contents.
+    passed=false;
+  } finally {
+    if (token) {
+      const logout=await call("POST","/api/auth/logout",{},token);
+      const revoked=await call("GET","/api/auth/me",undefined,token);
+      results.sessionRevoked=logout.status===200 && revoked.status===401;
+      passed=passed && results.sessionRevoked;
+    }
+    const result={status:passed?"PASS":"FAIL",checks:results};
+    await app.db.prepare("UPDATE app_config SET value_json=?,updated_at=? WHERE key=?").run(JSON.stringify(result),Date.now(),marker);
+    console.info("AIFlow production smoke test result",result);
+    return result;
+  }
+}
+module.exports={runCloudSmokeTest};
