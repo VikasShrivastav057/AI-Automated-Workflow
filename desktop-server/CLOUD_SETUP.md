@@ -1,0 +1,19 @@
+# AIFlow Web Cloud Mode (free-tier setup)
+
+The Vercel project can run the same AIFlow request handler with a persistent Turso Cloud SQLite database. The local desktop server remains available and keeps its own data. No automatic data migration occurs.
+
+## Activate cloud mode
+1. In Vercel Marketplace, add **Turso Cloud → Turso** on the **Free** plan and connect its database to the existing `desktop-server` project. Verify the provider is not charging you.
+2. Vercel should inject `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` into the **Production** environment. Treat the token as a secret; never commit it.
+3. In project Settings → Environment Variables, add `AIFLOW_ADMIN_EMAIL` (the administrator's email) and a new unique, strong `AIFLOW_ADMIN_PASSWORD` (at least 12 characters, sensitive). Do not reuse or commit previous passwords. These are used to initialize a new database; subsequent deploys never reset existing passwords.
+4. Redeploy production. The existing site automatically detects a healthy same-origin cloud backend. Log in using the cloud admin credentials you configured.
+5. Registration starts disabled on new cloud databases to protect your free quota. The administrator can enable registration via the authenticated `PUT /api/admin/config` endpoint.
+
+## Desktop mode
+Start the same desktop launcher you normally use so your existing data directory does not change. For the hosted web interface to connect to it, configure `AIFLOW_ALLOWED_ORIGINS` with the production URL and the local origins. Choose Desktop mode on the web page, and use your trusted loopback or private HTTPS endpoint. Never expose the local port directly to the internet.
+
+## What the free tier does not provide
+Vercel functions are not an always-running scheduler. Cloud manual workflows and webhook requests require active database configuration; persistent background schedules need a separately configured scheduler/worker within its own free-tier limits. No public website bot can guarantee access to arbitrary websites. Third-party connector credentials, permission scopes, and live endpoint implementations must be configured and verified e.g. Groq's API key is not included. Connectors that report CONFIGURATION_REQUIRED or PREVIEW_ONLY have not delivered an external action.
+
+## Verification
+`node --test test/*.test.js` uses isolated test databases. The cloud-mode test exercises async SQL operations, admin bootstrap, auth, workflow execution, restart persistence and backup payload storage using a local SQLite protocol double. Actual Turso integration verification requires the configured database.

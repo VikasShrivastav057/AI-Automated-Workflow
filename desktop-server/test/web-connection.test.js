@@ -39,3 +39,45 @@ test("desktop web connection allows only the configured origin and keeps authent
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("unlabelled starter workflow nodes run, branch, and write valid logs", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aiflow-unlabelled-"));
+  const app = createAiflowServer({ dataDir: dir, adminEmail: "admin@example.test", adminPassword: "TestOnly123!" });
+  const addr = await app.start(0);
+  const base = "http://127.0.0.1:" + addr.port;
+  try {
+    const login = await fetch(base + "/api/auth/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@example.test", password: "TestOnly123!" }),
+    });
+    const auth = { Authorization: "Bearer " + (await login.json()).token, "Content-Type": "application/json" };
+    const create = await fetch(base + "/api/workflows", {
+      method: "POST", headers: auth, body: JSON.stringify({
+        name: "Unlabelled starter", triggerType: "MANUAL", requiresApproval: false,
+        nodes: [
+          { id: "t1", type: "MANUAL_TRIGGER", config: { samplePayload: "ok" } },
+          { id: "c1", type: "IF_CONDITION", config: { left: "{{t1.output}}", operator: "equals", right: "ok" } },
+          { id: "y1", type: "TRANSFORM_JSON", config: { template: "TRUE branch" } },
+          { id: "n1", type: "TRANSFORM_JSON", config: { template: "FALSE branch" } },
+        ],
+        edges: [
+          { id: "e1", fromNodeId: "t1", toNodeId: "c1" },
+          { id: "e2", fromNodeId: "c1", toNodeId: "y1", conditionLabel: "true" },
+          { id: "e3", fromNodeId: "c1", toNodeId: "n1", conditionLabel: "false" },
+        ],
+      }),
+    });
+    assert.equal(create.status, 201);
+    const {workflow} = await create.json();
+    const run = await fetch(base + "/api/workflows/" + workflow.id + "/run", { method: "POST", headers: auth, body: "{}" });
+    const result = await run.json();
+    assert.equal(run.status, 200, JSON.stringify(result));
+    assert.equal(result.status, "SUCCESS");
+    assert.equal(result.logs.length, 4);
+    assert.equal(result.logs.find(l => l.nodeId === "n1").status, "SKIPPED");
+    assert.ok(result.logs.every(l => typeof l.label === "string" && l.label.length > 0));
+  } finally {
+    await app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

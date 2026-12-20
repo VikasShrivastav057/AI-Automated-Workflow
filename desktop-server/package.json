@@ -9,6 +9,9 @@
     "bench": "node test/perf-bench.js"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.5.0 <25"
+  },
+  "optionalDependencies": {
+    "@libsql/client": "^0.15.15"
   }
 }

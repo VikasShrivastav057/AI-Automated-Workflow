@@ -30,8 +30,8 @@ function defaultProviderConfig() {
   };
 }
 
-function getProviderConfig(db) {
-  const row = db.prepare("SELECT value_json FROM app_config WHERE key = 'ai_providers'").get();
+async function getProviderConfig(db) {
+  const row = (await db.prepare("SELECT value_json FROM app_config WHERE key = 'ai_providers'").get());
   const base = defaultProviderConfig();
   if (!row) return base;
   try {
@@ -69,8 +69,8 @@ function getProviderConfig(db) {
   }
 }
 
-function updateProviderConfig(db, patch, adminUser) {
-  const current = getProviderConfig(db);
+async function updateProviderConfig(db, patch, adminUser) {
+  const current = (await getProviderConfig(db));
   const next = JSON.parse(JSON.stringify(current));
 
   if (patch.defaultProvider !== undefined) {
@@ -123,26 +123,26 @@ function updateProviderConfig(db, patch, adminUser) {
     }
   }
 
-  db.prepare(
+  (await db.prepare(
     "INSERT INTO app_config (key, value_json, updated_at) VALUES ('ai_providers', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at"
-  ).run(JSON.stringify(next), Date.now());
+  ).run(JSON.stringify(next), Date.now()));
 
   if (adminUser) {
-    logAudit(db, {
+    (await logAudit(db, {
       userId: adminUser.id,
       actorEmail: adminUser.email,
       action: "AI_PROVIDER_CONFIG_UPDATED",
       target: "ai_providers",
       summary: `default=${next.defaultProvider} autoSwitch=${next.autoSwitch} groq=${next.providers.GROQ.enabled}:${next.providers.GROQ.defaultModel} gemini=${next.providers.GEMINI.enabled}:${next.providers.GEMINI.defaultModel}`,
       severity: "SECURITY",
-    });
+    }));
   }
 
   return { ok: true, config: next };
 }
 
 async function getProviderStatus(db, { probe = false, groqOpts = {} } = {}) {
-  const config = getProviderConfig(db);
+  const config = (await getProviderConfig(db));
   const effectiveGroqKey = groqOpts.apiKey !== undefined ? String(groqOpts.apiKey || "").trim() : String(process.env.GROQ_API_KEY || "").trim();
   const groqConfigured = Boolean(effectiveGroqKey);
 
@@ -229,7 +229,7 @@ async function listProviderModels(providerRaw, groqOpts = {}) {
   };
 }
 
-function recordAiUsage(db, entry) {
+async function recordAiUsage(db, entry) {
   const id = `aiu_${Date.now()}_${generateToken(4)}`;
   const promptTokens = Math.max(0, Number(entry.promptTokens || 0));
   const completionTokens = Math.max(0, Number(entry.completionTokens || 0));
@@ -237,7 +237,7 @@ function recordAiUsage(db, entry) {
   const durationMs = Math.max(0, Math.round(Number(entry.durationMs || 0)));
   const success = entry.success ? 1 : 0;
   const errMsg = redactSecrets(String(entry.errorMessage || "")).slice(0, 500);
-  db.prepare(
+  (await db.prepare(
     `INSERT INTO ai_usage_logs
       (id, user_id, agent_id, provider, model, execution_mode, prompt_tokens, completion_tokens, total_tokens, duration_ms, success, error_message, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -255,17 +255,17 @@ function recordAiUsage(db, entry) {
     success,
     errMsg,
     Date.now()
-  );
+  ));
   return id;
 }
 
-function getAiAnalytics(db, { userId, isSuperAdmin = false, scopeAll = false, limit = 50 }) {
+async function getAiAnalytics(db, { userId, isSuperAdmin = false, scopeAll = false, limit = 50 }) {
   const boundedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const useAll = Boolean(isSuperAdmin && scopeAll);
   const where = useAll ? "" : "WHERE user_id = ?";
   const params = useAll ? [] : [userId];
 
-  const summary = db.prepare(`
+  const summary = (await db.prepare(`
     SELECT
       COUNT(*) AS total_requests,
       COALESCE(SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END), 0) AS success_count,
@@ -276,9 +276,9 @@ function getAiAnalytics(db, { userId, isSuperAdmin = false, scopeAll = false, li
       COALESCE(AVG(duration_ms), 0) AS avg_duration_ms
     FROM ai_usage_logs
     ${where}
-  `).get(...params);
+  `).get(...params));
 
-  const byProvider = db.prepare(`
+  const byProvider = (await db.prepare(`
     SELECT
       provider,
       COUNT(*) AS total_requests,
@@ -293,23 +293,23 @@ function getAiAnalytics(db, { userId, isSuperAdmin = false, scopeAll = false, li
     ${where}
     GROUP BY provider
     ORDER BY provider ASC
-  `).all(...params);
+  `).all(...params));
 
   const recentRows = useAll
-    ? db.prepare(`
+    ? (await db.prepare(`
         SELECT l.*, u.email AS owner_email
         FROM ai_usage_logs l
         LEFT JOIN users u ON u.id = l.user_id
         ORDER BY l.created_at DESC
         LIMIT ?
-      `).all(boundedLimit)
-    : db.prepare(`
+      `).all(boundedLimit))
+    : (await db.prepare(`
         SELECT l.*
         FROM ai_usage_logs l
         WHERE l.user_id = ?
         ORDER BY l.created_at DESC
         LIMIT ?
-      `).all(userId, boundedLimit);
+      `).all(userId, boundedLimit));
 
   return {
     scope: useAll ? "ALL_USERS" : "USER_SCOPED",
@@ -369,10 +369,10 @@ async function routeAiRequest(db, {
   timeoutMs,
   groqOpts = {},
 }) {
-  const config = getProviderConfig(db);
+  const config = (await getProviderConfig(db));
   let resolvedAgent = null;
   if (agentId) {
-    const row = db.prepare("SELECT * FROM agents WHERE id = ?").get(String(agentId));
+    const row = (await db.prepare("SELECT * FROM agents WHERE id = ?").get(String(agentId)));
     if (!row) {
       return { ok: false, statusCode: 404, error: `Agent '${agentId}' not found.`, executionMode: "NOT_FOUND" };
     }
@@ -403,7 +403,7 @@ async function routeAiRequest(db, {
 
   if (!providerCfg.enabled) {
     const msg = `Provider '${chosenProvider}' is disabled by Super Admin. Automatic provider switching is disabled.`;
-    recordAiUsage(db, {
+    (await recordAiUsage(db, {
       userId: user.id,
       agentId: resolvedAgent?.id || null,
       provider: chosenProvider,
@@ -412,15 +412,15 @@ async function routeAiRequest(db, {
       durationMs: 0,
       success: false,
       errorMessage: msg,
-    });
-    logAudit(db, {
+    }));
+    (await logAudit(db, {
       userId: user.id,
       actorEmail: user.email,
       action: "AI_ROUTE_BLOCKED_DISABLED",
       target: `${chosenProvider}/${chosenModel}`,
       summary: "Blocked call to disabled provider (no automatic switch)",
       severity: "WARN",
-    });
+    }));
     return {
       ok: false,
       statusCode: 403,
@@ -438,7 +438,7 @@ async function routeAiRequest(db, {
 
   if (chosenProvider === "GEMINI") {
     const msg = "Gemini runs via Firebase AI Logic + App Check inside the Android app runtime; the Node.js desktop backend will not silently switch to Groq.";
-    recordAiUsage(db, {
+    (await recordAiUsage(db, {
       userId: user.id,
       agentId: resolvedAgent?.id || null,
       provider: "GEMINI",
@@ -447,7 +447,7 @@ async function routeAiRequest(db, {
       durationMs: 0,
       success: false,
       errorMessage: msg,
-    });
+    }));
     return {
       ok: false,
       statusCode: 422,
@@ -476,7 +476,7 @@ async function routeAiRequest(db, {
     ...groqOpts,
   });
 
-  recordAiUsage(db, {
+  (await recordAiUsage(db, {
     userId: user.id,
     agentId: resolvedAgent?.id || null,
     provider: "GROQ",
@@ -488,16 +488,16 @@ async function routeAiRequest(db, {
     durationMs: groqRes.durationMs,
     success: groqRes.ok,
     errorMessage: groqRes.error,
-  });
+  }));
 
-  logAudit(db, {
+  (await logAudit(db, {
     userId: user.id,
     actorEmail: user.email,
     action: groqRes.ok ? "AI_ROUTE_OK" : "AI_ROUTE_FAILED",
     target: `GROQ/${groqRes.model || chosenModel}`,
     summary: `${groqRes.executionMode} tokens=${groqRes.usage?.totalTokens || 0} ms=${groqRes.durationMs}`,
     severity: groqRes.ok ? "INFO" : "WARN",
-  });
+  }));
 
   return {
     ok: groqRes.ok,

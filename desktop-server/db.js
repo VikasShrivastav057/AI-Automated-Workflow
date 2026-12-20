@@ -5,19 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { hashPassword, generateToken, sha256Hex, redactSecrets } = require("./security");
 
-function openDatabase(dbPath) {
-  const resolved = dbPath === ":memory:" ? ":memory:" : path.resolve(dbPath);
-  if (resolved !== ":memory:") {
-    fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  }
-  const db = new DatabaseSync(resolved);
-  if (resolved !== ":memory:") {
-    db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("PRAGMA busy_timeout = 5000;");
-  }
-  db.exec("PRAGMA foreign_keys = ON;");
-
-  db.exec(`
+const SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL UNIQUE,
@@ -180,6 +168,17 @@ function openDatabase(dbPath) {
       created_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS cloud_rate_limits (
+      bucket TEXT PRIMARY KEY,
+      minute_slot INTEGER NOT NULL,
+      hits INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cloud_backup_payloads (
+      backup_id TEXT PRIMARY KEY REFERENCES backups(id) ON DELETE CASCADE,
+      envelope_json TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_wf_user ON workflows(user_id);
     CREATE INDEX IF NOT EXISTS idx_exec_user ON executions(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_exec_logs_exec ON execution_logs(execution_id);
@@ -187,7 +186,21 @@ function openDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created ON ai_usage_logs(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ai_usage_provider ON ai_usage_logs(provider, created_at DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_exec_idem ON executions(user_id, idempotency_key);
-  `);
+  `;
+
+function openDatabase(dbPath) {
+  const resolved = dbPath === ":memory:" ? ":memory:" : path.resolve(dbPath);
+  if (resolved !== ":memory:") {
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  }
+  const db = new DatabaseSync(resolved);
+  if (resolved !== ":memory:") {
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA busy_timeout = 5000;");
+  }
+  db.exec("PRAGMA foreign_keys = ON;");
+
+  db.exec(SCHEMA_SQL);
 
   const now = Date.now();
   const upsertConfig = db.prepare(
@@ -221,10 +234,10 @@ function openDatabase(dbPath) {
 
 function logAudit(db, { userId = null, actorEmail = "system", action, target, summary, severity = "INFO" }) {
   const id = `log_${Date.now()}_${generateToken(4)}`;
-  db.prepare(
+  const result = db.prepare(
     "INSERT INTO audit_logs (id, user_id, actor_email, action, target, summary, severity, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(id, userId, String(actorEmail).slice(0, 120), String(action).slice(0, 100), String(target).slice(0, 200), redactSecrets(summary).slice(0, 1000), severity, Date.now());
-  return id;
+  return result && typeof result.then === "function" ? result.then(() => id) : id;
 }
 
 function bootstrapSuperAdmin(db, { adminEmail, adminPassword }) {
@@ -277,6 +290,7 @@ function recoverInterruptedExecutions(db) {
 }
 
 module.exports = {
+  SCHEMA_SQL,
   openDatabase,
   logAudit,
   bootstrapSuperAdmin,

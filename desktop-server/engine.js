@@ -5,6 +5,13 @@ const { logAudit } = require("./db");
 const { callGroq } = require("./adapters/groq");
 const { invokeConnector } = require("./adapters/integrations");
 
+// Older web and Android clients may omit optional display labels.
+function nodeLabel(node) {
+  return typeof node.label === "string" && node.label.trim()
+    ? node.label.trim().slice(0, 160)
+    : String(node.type || node.id || "Workflow node").replace(/_/g, " ").slice(0, 160);
+}
+
 function topologicalSort(nodes, edges) {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const inDegree = new Map(nodes.map((n) => [n.id, 0]));
@@ -218,7 +225,7 @@ async function executeNode(node, ctx, lastOutput, opts) {
       if (depth >= 4) {
         return { isSuccess: false, inputPreview: cfg.targetWorkflowId || "", outputPreview: "", error: "Max sub-workflow depth (4) exceeded." };
       }
-      const target = db.prepare("SELECT * FROM workflows WHERE id = ? AND user_id = ?").get(cfg.targetWorkflowId, userId);
+      const target = (await db.prepare("SELECT * FROM workflows WHERE id = ? AND user_id = ?").get(cfg.targetWorkflowId, userId));
       if (!target) {
         return { isSuccess: false, inputPreview: cfg.targetWorkflowId || "", outputPreview: "", error: "Target sub-workflow not found or unauthorized." };
       }
@@ -402,11 +409,11 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   const executionId = existingExecutionId || `exec_${Date.now()}_${generateToken(6)}`;
   const now = Date.now();
   if (!existingExecutionId) {
-    db.prepare(
+    (await db.prepare(
       "INSERT INTO executions (id, user_id, workflow_id, workflow_name, mode, status, trigger_summary, idempotency_key, total_duration_ms, started_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, 0, ?, ?, ?)"
-    ).run(executionId, workflow.user_id, workflow.id, workflow.name, mode, redactSecrets(triggerSummary).slice(0, 300), idempotencyKey, now, now, now);
+    ).run(executionId, workflow.user_id, workflow.id, workflow.name, mode, redactSecrets(triggerSummary).slice(0, 300), idempotencyKey, now, now, now));
   } else {
-    db.prepare("UPDATE executions SET status = 'RUNNING', updated_at = ? WHERE id = ?").run(now, executionId);
+    (await db.prepare("UPDATE executions SET status = 'RUNNING', updated_at = ? WHERE id = ?").run(now, executionId));
   }
 
   activeControllers.set(executionId, new Set());
@@ -414,8 +421,8 @@ async function runWorkflowExecution(db, workflow, options = {}) {
 
   if (!ordered) {
     const err = "Cannot execute workflow: graph contains a cycle.";
-    db.prepare("UPDATE executions SET status = 'FAILED', error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
-      .run(err, Date.now(), Date.now(), executionId);
+    (await db.prepare("UPDATE executions SET status = 'FAILED', error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
+      .run(err, Date.now(), Date.now(), executionId));
     activeControllers.delete(executionId);
     return { executionId, status: "FAILED", logs: [], totalDurationMs: 0, errorSummary: err };
   }
@@ -442,8 +449,8 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   while (completed.size < ordered.length) {
     if (isCancelled(executionId)) {
       const dur = Date.now() - startMs;
-      db.prepare("UPDATE executions SET status = 'CANCELLED', total_duration_ms = ?, error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
-        .run(dur, "Cancelled by user.", Date.now(), Date.now(), executionId);
+      (await db.prepare("UPDATE executions SET status = 'CANCELLED', total_duration_ms = ?, error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
+        .run(dur, "Cancelled by user.", Date.now(), Date.now(), executionId));
       activeControllers.delete(executionId);
       return { executionId, status: "CANCELLED", logs, totalDurationMs: dur, errorSummary: "Cancelled by user." };
     }
@@ -458,13 +465,13 @@ async function runWorkflowExecution(db, workflow, options = {}) {
       if (activeInc && isGate && (!bypassApprovalOnce || bypassedUsed)) {
         const dur = Date.now() - startMs;
         const pLog = {
-          nodeId: node.id, label: node.label, typeName: node.type, status: "AWAITING_APPROVAL",
+          nodeId: node.id, label: nodeLabel(node), typeName: node.type, status: "AWAITING_APPROVAL",
           durationMs: 0, inputPreview: redactSecrets(lastOutput).slice(0, 500), outputPreview: "Paused waiting for human approval.", error: "",
         };
         logs.push(pLog);
-        insertLog.run(executionId, pLog.nodeId, pLog.label, pLog.typeName, pLog.status, 0, pLog.inputPreview, pLog.outputPreview, "", Date.now());
-        db.prepare("UPDATE executions SET status = 'AWAITING_APPROVAL', total_duration_ms = ?, updated_at = ? WHERE id = ?")
-          .run(dur, Date.now(), executionId);
+        (await insertLog.run(executionId, pLog.nodeId, pLog.label, pLog.typeName, pLog.status, 0, pLog.inputPreview, pLog.outputPreview, "", Date.now()));
+        (await db.prepare("UPDATE executions SET status = 'AWAITING_APPROVAL', total_duration_ms = ?, updated_at = ? WHERE id = ?")
+          .run(dur, Date.now(), executionId));
         activeControllers.delete(executionId);
         paused = node;
         return { executionId, status: "AWAITING_APPROVAL", logs, totalDurationMs: dur, pausedNode: paused };
@@ -484,7 +491,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
         if (!activeInc) {
           return {
             node, skipped: true, outcome: null,
-            log: { nodeId: node.id, label: node.label, typeName: node.type, status: "SKIPPED", durationMs: 0, inputPreview: "", outputPreview: "Skipped (inactive branch)", error: "" },
+            log: { nodeId: node.id, label: nodeLabel(node), typeName: node.type, status: "SKIPPED", durationMs: 0, inputPreview: "", outputPreview: "Skipped (inactive branch)", error: "" },
           };
         }
         const activeInputs = inc.filter((e) => edgeState.get(e.id) === true).map((e) => ctxSnap[e.fromNodeId]?.output).filter((v) => v !== undefined);
@@ -503,7 +510,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
         return {
           node, skipped: false, outcome,
           log: {
-            nodeId: node.id, label: node.label, typeName: node.type,
+            nodeId: node.id, label: nodeLabel(node), typeName: node.type,
             status: outcome.isSuccess ? "SUCCESS" : "FAILED",
             executionMode: outcome.executionMode || "LIVE",
             usage: outcome.usage || null,
@@ -519,7 +526,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
     for (const r of waveResults) {
       completed.add(r.node.id);
       logs.push(r.log);
-      insertLog.run(executionId, r.log.nodeId, r.log.label, r.log.typeName, r.log.status, r.log.durationMs, r.log.inputPreview, r.log.outputPreview, r.log.error, Date.now());
+      (await insertLog.run(executionId, r.log.nodeId, r.log.label, r.log.typeName, r.log.status, r.log.durationMs, r.log.inputPreview, r.log.outputPreview, r.log.error, Date.now()));
       const outgoing = outgoingBy.get(r.node.id);
       if (r.skipped) {
         for (const e of outgoing) { resolvedEdges.add(e.id); edgeState.set(e.id, false); }
@@ -531,7 +538,7 @@ async function runWorkflowExecution(db, workflow, options = {}) {
       } else {
         const hasErrorEdge = outgoing.some((e) => String(e.conditionLabel || "").toLowerCase() === "error");
         if (!hasErrorEdge && !r.node.config?.continueOnError) {
-          branchErrors.push(`Node '${r.node.label}' failed: ${r.log.error}`);
+          branchErrors.push(`Node '${nodeLabel(r.node)}' failed: ${r.log.error}`);
         }
       }
       const activeIds = resolveOutgoingEdges(r.node, outgoing, r.outcome);
@@ -546,14 +553,14 @@ async function runWorkflowExecution(db, workflow, options = {}) {
   const finalStatus = branchErrors.length === 0 ? "SUCCESS" : "FAILED";
   const errSummary = branchErrors.length === 0 ? null : branchErrors.join(" | ");
   const endNow = Date.now();
-  db.prepare("UPDATE executions SET status = ?, total_duration_ms = ?, error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
-    .run(finalStatus, totalDur, errSummary, endNow, endNow, executionId);
-  db.prepare("UPDATE workflows SET run_count = run_count + 1, last_run_status = ?, updated_at = ? WHERE id = ?")
-    .run(finalStatus, endNow, workflow.id);
+  (await db.prepare("UPDATE executions SET status = ?, total_duration_ms = ?, error_summary = ?, finished_at = ?, updated_at = ? WHERE id = ?")
+    .run(finalStatus, totalDur, errSummary, endNow, endNow, executionId));
+  (await db.prepare("UPDATE workflows SET run_count = run_count + 1, last_run_status = ?, updated_at = ? WHERE id = ?")
+    .run(finalStatus, endNow, workflow.id));
   activeControllers.delete(executionId);
 
   if (finalStatus === "FAILED") {
-    logAudit(db, { userId: workflow.user_id, actorEmail: "engine", action: "WORKFLOW_FAILED", target: workflow.id, summary: errSummary || "Run failed", severity: "WARN" });
+    (await logAudit(db, { userId: workflow.user_id, actorEmail: "engine", action: "WORKFLOW_FAILED", target: workflow.id, summary: errSummary || "Run failed", severity: "WARN" }));
   }
 
   return { executionId, status: finalStatus, logs, totalDurationMs: totalDur, errorSummary: errSummary };

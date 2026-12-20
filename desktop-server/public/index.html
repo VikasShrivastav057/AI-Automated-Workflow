@@ -51,8 +51,11 @@
   </header>
   <main>
     <section id="connectionCard" class="card hide" style="max-width:600px;width:100%;margin:16px auto 0;">
-      <h2 style="margin-top:0;">Connect your desktop</h2>
-      <p class="muted">Your workflows, accounts, AI keys and backups stay on your computer. This web page does not run the backend.</p>
+      <h2 style="margin-top:0;">Connect AIFlow</h2>
+      <p id="cloudStatus" class="muted" role="status">Checking cloud connection…</p>
+      <button id="cloudConnectBtn" class="sec" style="margin-bottom:12px;">Use cloud backend</button>
+      <h3>Desktop mode</h3>
+      <p class="muted">Desktop mode stores data on your computer. The optional cloud mode uses a separate persistent database and does not import your desktop data automatically.</p>
       <label>Trusted desktop backend URL<input id="backendUrl" type="url" value="http://127.0.0.1:4321" autocomplete="off" spellcheck="false" /></label>
       <button id="connectBtn" style="margin-top:12px;">Connect</button>
       <p id="connectionStatus" role="status" class="muted">Not connected. Start AIFlow on your computer first.</p>
@@ -64,8 +67,8 @@
       </details>
     </section>
     <section id="authCard" class="card" style="max-width:460px;margin:24px auto;">
-      <h2>Sign in to Desktop Backend</h2>
-      <p class="muted">Zero hardcoded passwords. Session tokens stay strictly in memory. Storage: <strong>desktop-local SQLite</strong> (separate from Android Keystore &amp; cloud Firestore).</p>
+      <h2>Sign in to AIFlow</h2>
+      <p class="muted">Zero hardcoded passwords. Session tokens stay strictly in memory. Choose either cloud SQLite or desktop-local SQLite storage.</p>
       <label>Email<input id="email" type="email" placeholder="you@example.com" autocomplete="username" /></label>
       <label style="display:block;margin-top:10px;">Password<input id="password" type="password" placeholder="••••••••" autocomplete="current-password" /></label>
       <div style="display:flex;gap:8px;margin-top:14px;">
@@ -159,6 +162,7 @@
 
     <section id="tab-wf" class="card hide">
       <h2>Workflows</h2>
+      <p id="wfMsg" class="muted" role="status" aria-live="polite"></p>
       <div style="display:grid;gap:8px;max-width:520px;margin-bottom:14px;">
         <input id="wfName" placeholder="Workflow Name" />
         <select id="wfTrigger"><option>MANUAL</option><option>WEBHOOK</option><option>SCHEDULE</option></select>
@@ -200,6 +204,8 @@
     const backendUrl = document.getElementById("backendUrl");
     const connectionStatus = document.getElementById("connectionStatus");
     const authControls = ["email", "password", "loginBtn", "regBtn"];
+    const cloudBtn = document.getElementById("cloudConnectBtn");
+    const cloudStatus = document.getElementById("cloudStatus");
     function setAuthEnabled(enabled) {
       for (const id of authControls) document.getElementById(id).disabled = !enabled;
     }
@@ -216,6 +222,33 @@
     if (hostedWeb) {
       connectionCard.classList.remove("hide");
       setAuthEnabled(false);
+      async function connectCloud() {
+        if (token) return;
+        backendOrigin = null;
+        setAuthEnabled(false);
+        cloudBtn.disabled = true;
+        connectBtn.disabled = true;
+        backendUrl.disabled = true;
+        cloudStatus.textContent = "Checking cloud connection…";
+        try {
+          const response = await fetch(location.origin + "/api/health", { cache: "no-store", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(15000) });
+          const health = await response.json();
+          if (!response.ok || health.status !== "HEALTHY" || health.storageMode !== "cloud") throw new Error("Cloud database is not ready.");
+          backendOrigin = location.origin;
+          setAuthEnabled(true);
+          cloudStatus.textContent = "Cloud connected. Sign in with your cloud account.";
+          connectionStatus.textContent = "Desktop mode not selected.";
+        } catch {
+          cloudStatus.textContent = "Cloud backend unavailable. Use a running desktop backend, or complete cloud setup.";
+        } finally {
+          cloudBtn.disabled = false;
+          connectBtn.disabled = false;
+          backendUrl.disabled = false;
+        }
+      }
+      cloudBtn.addEventListener("click", connectCloud);
+      // On static desktop-only deployments this probe fails closed; no credentials are sent.
+      connectCloud();
       backendUrl.addEventListener("input", () => {
         backendOrigin = null;
         setAuthEnabled(false);
@@ -226,7 +259,9 @@
         backendOrigin = null;
         setAuthEnabled(false);
         connectBtn.disabled = true;
+        cloudBtn.disabled = true;
         backendUrl.disabled = true;
+        cloudStatus.textContent = "Desktop mode selected.";
         connectionStatus.textContent = "Checking desktop connection…";
         try {
           const candidate = parseBackendOrigin(backendUrl.value);
@@ -246,6 +281,7 @@
           connectionStatus.textContent = "Connection failed. Confirm the desktop is running, the URL is correct, and this web origin is allowed. " + e.message;
         } finally {
           connectBtn.disabled = false;
+          cloudBtn.disabled = false;
           backendUrl.disabled = false;
         }
       });
@@ -437,7 +473,22 @@
           el("td", { textContent: w.name }),
           el("td", { textContent: w.triggerType }),
           el("td", { textContent: w.status }),
-          el("td", {}, [el("button", { textContent: "Run", onClick: async () => { await api(`/api/workflows/${w.id}/run`, { method: "POST", body: "{}" }); await loadAll(); } })]),
+          el("td", {}, [el("button", { textContent: "Run", onClick: async (event) => {
+            const msg = document.getElementById("wfMsg");
+            const button = event?.currentTarget;
+            if (button) button.disabled = true;
+            msg.textContent = "Running " + w.name + "…";
+            try {
+              const result = await api(`/api/workflows/${w.id}/run`, { method: "POST", body: "{}" });
+              const configRequired = result.logs?.some(l => ["CONFIGURATION_REQUIRED", "PREVIEW_ONLY"].includes(l.executionMode));
+              msg.textContent = w.name + ": " + result.status + (configRequired ? " — Some connectors require setup; no live delivery was confirmed." : "") + (result.errorSummary ? " — " + result.errorSummary : "");
+              await loadAll();
+            } catch (error) {
+              msg.textContent = "Workflow run failed: " + error.message;
+            } finally {
+              if (button) button.disabled = false;
+            }
+          } })]),
         ]));
       }
 
@@ -569,7 +620,7 @@
 
     document.getElementById("loginBtn").addEventListener("click", async () => {
       if (!backendOrigin) return;
-      if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; }
+      if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; cloudBtn.disabled = true; }
       setAuthEnabled(false);
       try {
         const d = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
@@ -581,13 +632,13 @@
       finally {
         if (!token) {
           setAuthEnabled(Boolean(backendOrigin));
-          if (hostedWeb) { backendUrl.disabled = false; connectBtn.disabled = false; }
+          if (hostedWeb) { backendUrl.disabled = false; connectBtn.disabled = false; cloudBtn.disabled = false; }
         }
       }
     });
     document.getElementById("regBtn").addEventListener("click", async () => {
       if (!backendOrigin) return;
-      if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; }
+      if (hostedWeb) { backendUrl.disabled = true; connectBtn.disabled = true; cloudBtn.disabled = true; }
       setAuthEnabled(false);
       try {
         const d = await api("/api/auth/register", { method: "POST", body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value }) });
@@ -599,7 +650,7 @@
       finally {
         if (!token) {
           setAuthEnabled(Boolean(backendOrigin));
-          if (hostedWeb) { backendUrl.disabled = false; connectBtn.disabled = false; }
+          if (hostedWeb) { backendUrl.disabled = false; connectBtn.disabled = false; cloudBtn.disabled = false; }
         }
       }
     });
@@ -610,8 +661,18 @@
       location.reload();
     });
     document.getElementById("createWfBtn").addEventListener("click", async () => {
-      await api("/api/workflows", { method: "POST", body: JSON.stringify({ name: document.getElementById("wfName").value || "Branch Demo", triggerType: document.getElementById("wfTrigger").value, requiresApproval: false, nodes: [{ id: "t1", type: "MANUAL_TRIGGER", config: { samplePayload: "ok" } }, { id: "c1", type: "IF_CONDITION", config: { left: "{{t1.output}}", operator: "equals", right: "ok" } }, { id: "y1", type: "TRANSFORM_JSON", config: { template: "TRUE branch" } }, { id: "n1", type: "TRANSFORM_JSON", config: { template: "FALSE branch" } }], edges: [{ id: "e1", fromNodeId: "t1", toNodeId: "c1" }, { id: "e2", fromNodeId: "c1", toNodeId: "y1", conditionLabel: "true" }, { id: "e3", fromNodeId: "c1", toNodeId: "n1", conditionLabel: "false" }] }) });
+      const msg = document.getElementById("wfMsg");
+      const button = document.getElementById("createWfBtn");
+      button.disabled = true;
+      try {
+      await api("/api/workflows", { method: "POST", body: JSON.stringify({ name: document.getElementById("wfName").value || "Branch Demo", triggerType: document.getElementById("wfTrigger").value, requiresApproval: false, nodes: [{ id: "t1", label: "Manual Trigger", type: "MANUAL_TRIGGER", config: { samplePayload: "ok" } }, { id: "c1", label: "Check condition", type: "IF_CONDITION", config: { left: "{{t1.output}}", operator: "equals", right: "ok" } }, { id: "y1", label: "True branch", type: "TRANSFORM_JSON", config: { template: "TRUE branch" } }, { id: "n1", label: "False branch", type: "TRANSFORM_JSON", config: { template: "FALSE branch" } }], edges: [{ id: "e1", fromNodeId: "t1", toNodeId: "c1" }, { id: "e2", fromNodeId: "c1", toNodeId: "y1", conditionLabel: "true" }, { id: "e3", fromNodeId: "c1", toNodeId: "n1", conditionLabel: "false" }] }) });
+      msg.textContent = "Workflow created.";
       await loadAll();
+      } catch (error) {
+        msg.textContent = "Workflow creation failed: " + error.message;
+      } finally {
+        button.disabled = false;
+      }
     });
     document.getElementById("createBkBtn").addEventListener("click", async () => {
       const b = await api("/api/backups", { method: "POST" });
