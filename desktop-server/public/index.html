@@ -93,7 +93,7 @@
       <div class="card">
         <h2>Gmail</h2>
         <p id="gmailStatus" role="status" class="muted">Checking connection…</p>
-        <p class="muted">Only Gmail send permission is requested. Each account's authorization is encrypted and kept on the server.</p>
+        <p class="muted">Send-only integration. Google OAuth credentials are stored securely; the alternative mail bridge is restricted to the administrator’s own email.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button id="gmailConnect">Connect Gmail</button>
           <button id="gmailRefresh" class="sec">Refresh status</button>
@@ -599,8 +599,8 @@
       const status=document.getElementById("gmailStatus");
       try {
         const g=await api("/api/integrations/gmail");
-        status.textContent=g.connected?"Connected for Gmail sending":g.configured?"Ready to connect with Google":"Configuration required: Google OAuth client credentials have not been added.";
-        document.getElementById("gmailConnect").disabled=!g.configured;
+        status.textContent=g.method==="apps-script"?(g.connected?"Connected via Google Apps Script — self-email only":"Ready to activate secure Google Apps Script mail bridge"):g.connected?"Connected for Gmail sending":g.configured?"Ready to connect with Google":"Configuration required: Google OAuth client credentials have not been added.";
+        document.getElementById("gmailConnect").disabled=!g.configured||g.connected;
         document.getElementById("gmailTest").disabled=!g.connected;
         document.getElementById("gmailDisconnect").disabled=!g.connected;
       } catch(e) {status.textContent=e.message;}
@@ -610,6 +610,7 @@
       const msg=document.getElementById("gmailMsg");
       try {
         const g=await api("/api/integrations/gmail/connect",{method:"POST",body:"{}"});
+        if(g.connected){msg.textContent="Secure mail bridge verified and connected.";await loadGmail();return;}
         const link=document.getElementById("gmailAuthorize");
         link.href=g.authorizationUrl;link.classList.remove("hide");link.style.display="inline-block";
         msg.textContent="Open the authorization link, approve Google access, then refresh status.";
@@ -620,7 +621,7 @@
       const b=document.getElementById("gmailTest"),msg=document.getElementById("gmailMsg");b.disabled=true;
       try {
         const g=await api("/api/integrations/gmail/test",{method:"POST",body:JSON.stringify({confirm:true})});
-        msg.textContent="Gmail accepted the test message (ID "+g.messageId+"). Check your inbox.";
+        msg.textContent="Google accepted the test message ("+(g.receiptType==="bridge-reference"?"delivery reference ":"message ID ")+g.messageId+"). Check your inbox.";
       } catch(e){msg.textContent=e.message;} finally{b.disabled=false;}
     });
     document.getElementById("gmailDisconnect").addEventListener("click",async()=>{

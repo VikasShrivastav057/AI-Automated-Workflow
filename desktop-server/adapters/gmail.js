@@ -1,5 +1,6 @@
 "use strict";
 const crypto = require("node:crypto");
+const bridge = require("./mail-bridge");
 const { generateToken, sha256Hex } = require("../security");
 const SCOPE = "https://www.googleapis.com/auth/gmail.send";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -51,12 +52,14 @@ async function finish(db,state,code,env=process.env,fetchImpl=fetch) {
 async function status(db,userId,env=process.env) {
   const c=settings(env);
   const row=await db.prepare("SELECT updated_at FROM gmail_credentials WHERE user_id=?").get(userId);
-  return {configured:c.configured,connected:c.configured && !!row,scope:SCOPE};
+  if(c.configured && row) return {configured:true,connected:true,scope:SCOPE,method:"oauth"};
+  const b=await bridge.status(db,userId,env);
+  return b.configured?b:{configured:c.configured,connected:false,scope:SCOPE,method:"oauth"};
 }
 async function send(db,userId,message,env=process.env,fetchImpl=fetch) {
   const c=settings(env);
   const row=await db.prepare("SELECT refresh_encrypted FROM gmail_credentials WHERE user_id=?").get(userId);
-  if (!c.configured || !row) return {ok:false,executionMode:"CONFIGURATION_REQUIRED",statusCode:0,error:"Connect Gmail in Integrations first."};
+  if (!c.configured || !row) return bridge.send(db,userId,message,env,fetchImpl);
   const to=String(message.to||"").trim(), subject=String(message.subject||""), body=String(message.body||"");
   if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(to) || /[\r\n]/.test(subject) || subject.length>200 || body.length>100000) return {ok:false,executionMode:"LIVE",statusCode:400,error:"Specify one valid recipient, a subject (max 200 characters), and a body (max 100,000 characters)."};
   try {

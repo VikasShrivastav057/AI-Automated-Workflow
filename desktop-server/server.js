@@ -370,6 +370,11 @@ function createAiflowServer(opts = {}) {
       if (pathname === "/api/integrations/gmail/connect" && req.method === "POST") {
         const user = await requireAuth(req,res,corsOrigin); if (!user) return;
         const gmail = require("./adapters/gmail");
+        const bridge = require("./adapters/mail-bridge");
+        if ((await bridge.status(db,user.id)).configured) {
+          try {return sendJson(res,200,await bridge.connect(db,user.id),corsOrigin);}
+          catch {return sendJson(res,503,{error:"Google mail bridge authorization could not be verified."},corsOrigin);}
+        }
         if (!gmail.settings().configured) return sendJson(res,503,{error:"Gmail OAuth client ID, client secret and encryption key are required."},corsOrigin);
         return sendJson(res,200,{authorizationUrl:await gmail.begin(db,user.id)},corsOrigin);
       }
@@ -382,6 +387,7 @@ function createAiflowServer(opts = {}) {
       }
       if (pathname === "/api/integrations/gmail/disconnect" && req.method === "POST") {
         const user=await requireAuth(req,res,corsOrigin); if (!user) return;
+        await require("./adapters/mail-bridge").disconnect(db,user.id);
         await db.prepare("DELETE FROM gmail_credentials WHERE user_id=?").run(user.id);
         await db.prepare("DELETE FROM gmail_oauth_states WHERE user_id=?").run(user.id);
         return sendJson(res,200,{ok:true},corsOrigin);
