@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AIFlow V3 — Desktop Control Plane</title>
+  <title>AIFlow V3</title>
   <style>
     :root { --bg: #0b101b; --card: #121a2b; --border: #24304a; --fg: #f1f5f9; --muted: #94a3b8; --accent: #6366f1; --ok: #10b981; --warn: #f59e0b; --err: #f43f5e; }
     * { box-sizing: border-box; }
@@ -38,7 +38,7 @@
 </head>
 <body>
   <header>
-    <div><h1>AIFlow V3 Desktop Console <span class="badge" id="storageBadge">SQLite Local Host</span></h1></div>
+    <div><h1>AIFlow V3 <span class="badge" id="storageBadge">Connecting…</span></h1></div>
     <nav id="nav" class="hide">
       <button class="sec" data-tab="dash">Dashboard</button>
       <button class="sec" data-tab="providers">AI Providers</button>
@@ -51,8 +51,22 @@
     </nav>
   </header>
   <main>
-    <section id="connectionCard" class="card hide" style="max-width:600px;width:100%;margin:16px auto 0;">
-      <h2 style="margin-top:0;">Connect AIFlow</h2>
+    <section id="authCard" class="card" style="max-width:460px;width:100%;margin:24px auto 0;">
+      <h2>Sign in to AIFlow</h2>
+      <p id="backendState" class="muted" role="status">Checking cloud connection…</p>
+      <form id="loginForm" action="/api/auth/login" method="post">
+      <label>Email<input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="username" required /></label>
+      <label style="display:block;margin-top:10px;">Password<input id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required /></label>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button id="loginBtn" type="submit" style="flex:1;">Sign In</button>
+        <button id="regBtn" type="button" class="sec" style="flex:1;">Register</button>
+      </div>
+      </form>
+      <p id="authMsg" role="status" aria-live="polite" class="muted" style="margin-top:10px;"></p>
+    </section>
+
+    <details id="connectionCard" class="card hide" style="max-width:460px;width:100%;margin:0 auto;">
+      <summary class="muted" style="cursor:pointer;font-weight:600;">Advanced connection settings</summary>
       <p id="cloudStatus" class="muted" role="status">Checking cloud connection…</p>
       <button id="cloudConnectBtn" class="sec" style="margin-bottom:12px;">Use cloud backend</button>
       <h3>Desktop mode</h3>
@@ -66,20 +80,7 @@
         <p>Then start AIFlow exactly as you normally do (for example <code>npm start</code> or <code>node launcher.js</code>). Using the same launcher and data directory preserves your existing accounts and workflows.</p>
         <p>Allow local network access if your browser requests it. For another device, use your own trusted HTTPS private-network endpoint, and allow this web origin on your backend. Never enter credentials for an unfamiliar server or expose port 4321 directly to the internet.</p>
       </details>
-    </section>
-    <section id="authCard" class="card" style="max-width:460px;margin:24px auto;">
-      <h2>Sign in to AIFlow</h2>
-      <p class="muted">Zero hardcoded passwords. Session tokens stay strictly in memory. Choose either cloud SQLite or desktop-local SQLite storage.</p>
-      <form id="loginForm" action="/api/auth/login" method="post">
-      <label>Email<input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="username" required /></label>
-      <label style="display:block;margin-top:10px;">Password<input id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required /></label>
-      <div style="display:flex;gap:8px;margin-top:14px;">
-        <button id="loginBtn" type="submit" style="flex:1;">Sign In</button>
-        <button id="regBtn" type="button" class="sec" style="flex:1;">Register</button>
-      </div>
-      </form>
-      <p id="authMsg" role="status" aria-live="polite" class="muted" style="margin-top:10px;"></p>
-    </section>
+    </details>
 
     <section id="tab-dash" class="hide">
       <div class="grid" id="healthGrid"></div>
@@ -253,6 +254,9 @@
     const authControls = ["email", "password", "loginBtn", "regBtn"];
     const cloudBtn = document.getElementById("cloudConnectBtn");
     const cloudStatus = document.getElementById("cloudStatus");
+    const backendState = document.getElementById("backendState");
+    const storageBadge = document.getElementById("storageBadge");
+    if (!hostedWeb) {backendState.textContent="Connected to your desktop.";storageBadge.textContent="Local SQLite";}
     function setAuthEnabled(enabled) {
       for (const id of authControls) document.getElementById(id).disabled = !enabled;
     }
@@ -277,6 +281,8 @@
         connectBtn.disabled = true;
         backendUrl.disabled = true;
         cloudStatus.textContent = "Checking cloud connection…";
+        backendState.textContent = "Checking cloud connection…";
+        storageBadge.textContent = "Connecting…";
         try {
           const response = await fetch(location.origin + "/api/health", { cache: "no-store", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(15000) });
           const health = await response.json();
@@ -284,10 +290,14 @@
           backendOrigin = location.origin;
           setAuthEnabled(true);
           cloudStatus.textContent = "Cloud connected. Sign in with your cloud account.";
-          document.getElementById("storageBadge").textContent = "Cloud SQLite";
+          storageBadge.textContent = "Cloud SQLite";
+          backendState.textContent = "Cloud connected. Sign in to continue.";
+          connectionCard.open = false;
           connectionStatus.textContent = "Desktop mode not selected.";
         } catch {
-          cloudStatus.textContent = "Cloud backend unavailable. Use a running desktop backend, or complete cloud setup.";
+          cloudStatus.textContent = "Cloud backend unavailable. Retry or connect your desktop.";
+          backendState.textContent = "Cloud connection unavailable. Retry in advanced connection settings.";
+          storageBadge.textContent = "Disconnected";
         } finally {
           cloudBtn.disabled = false;
           connectBtn.disabled = false;
@@ -298,19 +308,19 @@
       // On static desktop-only deployments this probe fails closed; no credentials are sent.
       connectCloud();
       backendUrl.addEventListener("input", () => {
-        backendOrigin = null;
-        setAuthEnabled(false);
-        connectionStatus.textContent = "URL changed. Connect before signing in.";
+        connectionStatus.textContent = "Select Connect to use this desktop URL. Your current connection is unchanged.";
       });
       connectBtn.addEventListener("click", async () => {
         if (token) return;
+        const previousOrigin = backendOrigin;
         backendOrigin = null;
         setAuthEnabled(false);
         connectBtn.disabled = true;
         cloudBtn.disabled = true;
         backendUrl.disabled = true;
         cloudStatus.textContent = "Desktop mode selected.";
-        document.getElementById("storageBadge").textContent = "SQLite Local Host";
+        storageBadge.textContent = "Connecting…";
+        backendState.textContent = "Checking desktop connection…";
         connectionStatus.textContent = "Checking desktop connection…";
         try {
           const candidate = parseBackendOrigin(backendUrl.value);
@@ -326,8 +336,24 @@
           backendOrigin = candidate;
           setAuthEnabled(true);
           connectionStatus.textContent = "Connected to " + candidate + ". Sign in with your desktop account.";
+          storageBadge.textContent = "Local SQLite";
+          backendState.textContent = "Desktop connected. Sign in with your desktop account.";
+          connectionCard.open = false;
         } catch (e) {
           connectionStatus.textContent = "Connection failed. Confirm the desktop is running, the URL is correct, and this web origin is allowed. " + e.message;
+          backendOrigin = previousOrigin;
+          setAuthEnabled(Boolean(previousOrigin));
+          if (previousOrigin === location.origin) {
+            cloudStatus.textContent = "Desktop connection failed; cloud remains connected.";
+            storageBadge.textContent = "Cloud SQLite";
+            backendState.textContent = "Cloud connected. Sign in to continue.";
+          } else if (previousOrigin) {
+            storageBadge.textContent = "Local SQLite";
+            backendState.textContent = "Previous desktop connection retained.";
+          } else {
+            storageBadge.textContent = "Disconnected";
+            backendState.textContent = "No backend connected. Retry cloud or desktop in advanced settings.";
+          }
         } finally {
           connectBtn.disabled = false;
           cloudBtn.disabled = false;
@@ -358,7 +384,7 @@
     }
 
     const api = async (path, opts = {}) => {
-      if (!backendOrigin) throw new Error("Connect your trusted desktop backend first.");
+      if (!backendOrigin) throw new Error("Connect AIFlow in advanced connection settings first.");
       if (!path.startsWith("/api/")) throw new Error("Invalid API path.");
       const r = await fetch(backendOrigin + path, {
         ...opts,

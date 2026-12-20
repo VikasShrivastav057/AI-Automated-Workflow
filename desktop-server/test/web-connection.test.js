@@ -81,3 +81,36 @@ test("unlabelled starter workflow nodes run, branch, and write valid logs", asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("hosted sign-in shows cloud first and keeps advanced desktop settings collapsed",async()=>{
+  const vm=require("node:vm");
+  const html=fs.readFileSync(path.join(__dirname,"../public/index.html"),"utf8");
+  assert.ok(html.indexOf('id="authCard"')<html.indexOf('id="connectionCard"'));
+  assert.match(html,/<details id="connectionCard" class="card hide"[^>]*>/);
+  assert.doesNotMatch(html,/<details id="connectionCard"[^>]*\bopen\b/);
+  const script=html.match(/<script>([\s\S]*?)<\/script>/)[1].split("    function el(")[0];
+  const nodes=new Map(),calls=[];
+  function get(id){
+    if(!nodes.has(id)) nodes.set(id,{disabled:false,value:id==="backendUrl"?"http://127.0.0.1:4321":"",open:false,textContent:"",classList:{remove(){}},listeners:{},addEventListener(event,cb){this.listeners[event]=cb;}});
+    return nodes.get(id);
+  }
+  const origin="https://desktop-server-zeta.vercel.app";
+  const ctx=vm.createContext({document:{getElementById:get},location:{hostname:"desktop-server-zeta.vercel.app",origin},URL,AbortSignal,fetch:async(url)=>{
+    calls.push(url);
+    if(url===origin+"/api/health")return {ok:true,json:async()=>({status:"HEALTHY",storageMode:"cloud"})};
+    throw new Error("Failed to fetch");
+  }});
+  vm.runInContext(script,ctx);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[origin+"/api/health"]);
+  assert.equal(get("loginBtn").disabled,false);
+  assert.equal(get("connectionCard").open,false);
+  assert.match(get("backendState").textContent,/Cloud connected/);
+  get("backendUrl").listeners.input();
+  assert.equal(get("loginBtn").disabled,false);
+  await get("connectBtn").listeners.click();
+  assert.equal(get("loginBtn").disabled,false);
+  assert.match(get("backendState").textContent,/Cloud connected/);
+  assert.equal(vm.runInContext("backendOrigin",ctx),origin);
+  assert.match(get("connectionStatus").textContent,/Connection failed/);
+});
