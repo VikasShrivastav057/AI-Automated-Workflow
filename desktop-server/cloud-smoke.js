@@ -2,7 +2,7 @@
 
 // Operator-only one-time verification. No network endpoint, external service
 // calls, or credential output. Uses the same server route handlers and cloud DB.
-async function runCloudSmokeTest(app, { id, email, password }) {
+async function runCloudSmokeTest(app, { id, email, password, integrationsOnly = false }) {
   if (!/^[a-f0-9]{32}$/.test(id || "")) throw new Error("Invalid cloud smoke test ID.");
   const marker = "cloud_smoke_test:" + id;
   const claim = await app.db.prepare("INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,?,?)").run(marker, JSON.stringify({ status: "STARTED" }), Date.now());
@@ -28,6 +28,22 @@ async function runCloudSmokeTest(app, { id, email, password }) {
     const login = await call("POST","/api/auth/login",{email,password});
     expect("login", login.status === 200 && login.json.user?.role === "SUPER_ADMIN" && !!login.json.token);
     token=login.json.token;
+    if (integrationsOnly) {
+      const groq=await call("POST","/api/ai/groq/generate",{prompt:"Reply only with OK.",maxTokens:128});
+      results.groqLive = groq.status===200 && groq.json.ok===true && groq.json.executionMode==="LIVE" && typeof groq.json.text==="string" && groq.json.text.length>0;
+      results.groqHttpStatus=groq.status;
+      const web=await call("POST","/api/workflows",{
+        name:"QA — Public website connectivity",description:"Read-only GET of example.com for cloud integration verification.",requiresApproval:false,
+        nodes:[{id:"t",label:"Manual trigger",type:"MANUAL_TRIGGER",config:{}},{id:"web",label:"Public website GET",type:"HTTP_REQUEST",config:{method:"GET",url:"https://example.com/"}}],
+        edges:[{id:"e",fromNodeId:"t",toNodeId:"web"}],
+      });
+      expect("websiteWorkflowCreated",web.status===201 && !!web.json.workflow?.id);
+      const run=await call("POST","/api/workflows/"+web.json.workflow.id+"/run",{});
+      results.websiteWorkflowSucceeded=run.status===200 && run.json.status==="SUCCESS";
+      const response=run.json.logs?.find(n=>n.nodeId==="web");
+      results.websiteReturnedContent=response?.status==="SUCCESS" && /Example Domain/i.test(response.outputPreview||"");
+      passed=results.groqLive && results.websiteWorkflowSucceeded && results.websiteReturnedContent;
+    } else {
     const unauthorized = await call("GET","/api/workflows",undefined,"");
     expect("unauthorizedRejected", unauthorized.status === 401);
     const created = await call("POST","/api/workflows",{
@@ -46,6 +62,7 @@ async function runCloudSmokeTest(app, { id, email, password }) {
     const admin=await call("GET","/api/admin/users");
     expect("administratorAccess", admin.status===200);
     passed=true;
+    }
   } catch (err) {
     // Report only the predefined stage booleans, never exception contents.
     passed=false;
