@@ -90,3 +90,27 @@ test("new cloud database refuses weak/missing administrator password", async () 
     await assert.rejects(initializeCloudDatabase(client,{adminEmail:"admin@example.test"}), /at least 12 characters/);
   } finally { client.close(); }
 });
+
+test("cloud operator password rotation is one-use and revokes prior sessions", async () => {
+  const client=testClient(":memory:");
+  const original={adminEmail:"admin@example.test",adminPassword:"OriginalTest!123"};
+  const reset={...original,adminPassword:"NewTestPassword!123",adminPasswordRotationId:"a".repeat(32)};
+  let db;
+  try {
+    ({db}=await initializeCloudDatabase(client, original));
+    const {verifyPassword}=require("../security");
+    const admin=await db.prepare("SELECT * FROM users WHERE email=?").get(original.adminEmail);
+    await db.prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)").run("old",admin.id,Date.now()+60000,Date.now());
+    await initializeCloudDatabase(client,reset);
+    const updated=await db.prepare("SELECT * FROM users WHERE id=?").get(admin.id);
+    assert.equal(verifyPassword(reset.adminPassword,updated.password_hash),true);
+    assert.equal(verifyPassword(original.adminPassword,updated.password_hash),false);
+    assert.equal(await db.prepare("SELECT * FROM sessions WHERE token_hash=?").get("old"),undefined);
+    await db.prepare("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)").run("new",admin.id,Date.now()+60000,Date.now());
+    await initializeCloudDatabase(client,reset);
+    assert.ok(await db.prepare("SELECT * FROM sessions WHERE token_hash=?").get("new"));
+    const logs=await db.prepare("SELECT * FROM audit_logs WHERE action='ADMIN_PASSWORD_ROTATED'").all();
+    assert.equal(logs.length,1);
+    assert.equal((await db.prepare("SELECT password_hash FROM users WHERE id=?").get(admin.id)).password_hash,updated.password_hash);
+  } finally { client.close(); }
+});

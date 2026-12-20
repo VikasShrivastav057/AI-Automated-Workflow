@@ -5,9 +5,12 @@ The Vercel project can run the same AIFlow request handler with a persistent Tur
 ## Activate cloud mode
 1. In Vercel Marketplace, add **Turso Cloud → Turso** on the **Free** plan and connect its database to the existing `desktop-server` project. Verify the provider is not charging you.
 2. Vercel should inject `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` into the **Production** environment. Treat the token as a secret; never commit it.
-3. In project Settings → Environment Variables, add `AIFLOW_ADMIN_EMAIL` (the administrator's email) and a new unique, strong `AIFLOW_ADMIN_PASSWORD` (at least 12 characters, sensitive). Do not reuse or commit previous passwords. These are used to initialize a new database; subsequent deploys never reset existing passwords.
+3. In project Settings → Environment Variables, add `AIFLOW_ADMIN_EMAIL` (the administrator's email) and a new unique, strong `AIFLOW_ADMIN_PASSWORD` (at least 12 characters, sensitive). Do not reuse or commit previous passwords. These are used to initialize a new database; subsequent deploys never reset existing passwords unless an operator explicitly requests a one-use rotation.
 4. Redeploy production. The existing site automatically detects a healthy same-origin cloud backend. Log in using the cloud admin credentials you configured.
 5. Registration starts disabled on new cloud databases to protect your free quota. The administrator can enable registration via the authenticated `PUT /api/admin/config` endpoint.
+
+## Rotate the cloud administrator password
+In Production environment settings, set a new sensitive `AIFLOW_ADMIN_PASSWORD` (12+ characters) and a fresh random 32-character lowercase hexadecimal `AIFLOW_ADMIN_PASSWORD_ROTATION_ID`. Redeploy and check the health endpoint. The password is hashed, existing administrator sessions and recovery tokens are revoked, and the rotation ID is recorded atomically so later cold starts cannot repeat it. Remove the rotation ID after verification. Never commit the password.
 
 ## Desktop mode
 Start the same desktop launcher you normally use so your existing data directory does not change. For the hosted web interface to connect to it, configure `AIFLOW_ALLOWED_ORIGINS` with the production URL and the local origins. Choose Desktop mode on the web page, and use your trusted loopback or private HTTPS endpoint. Never expose the local port directly to the internet.

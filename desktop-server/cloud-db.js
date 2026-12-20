@@ -25,7 +25,7 @@ function adaptLibsql(client) {
   };
 }
 
-async function initializeCloudDatabase(client, { adminEmail, adminPassword } = {}) {
+async function initializeCloudDatabase(client, { adminEmail, adminPassword, adminPasswordRotationId } = {}) {
   // All statements are fixed schema DDL, not user input.
   const statements = SCHEMA_SQL.split(";").map(sql => sql.trim()).filter(Boolean);
   await client.batch(statements.map(sql => ({ sql, args: [] })), "write");
@@ -52,6 +52,26 @@ async function initializeCloudDatabase(client, { adminEmail, adminPassword } = {
   }
   const admin = await db.prepare("SELECT id, role FROM users WHERE email = ?").get(email);
   if (admin?.role !== "SUPER_ADMIN") throw new Error("Cloud administrator unavailable.");
+  // An explicit, one-use operator rotation; normal redeploys never reset passwords.
+  if (adminPasswordRotationId) {
+    if (!/^[a-f0-9]{32}$/.test(adminPasswordRotationId)) throw new Error("Invalid cloud password rotation ID.");
+    if (typeof adminPassword !== "string" || adminPassword.length < 12) throw new Error("Cloud admin password rotation requires at least 12 characters.");
+    const marker = "cloud_admin_password_rotation:" + adminPasswordRotationId;
+    if (!(await db.prepare("SELECT key FROM app_config WHERE key = ?").get(marker))) {
+      const now = Date.now();
+      const notApplied = "NOT EXISTS (SELECT 1 FROM app_config WHERE key = ?)";
+      // Turso write batch is atomic; all concurrent cold starts use the same marker.
+      await client.batch([
+        { sql: "UPDATE users SET password_hash = ?, recovery_token_hash = NULL, recovery_expires_at = NULL, updated_at = ? WHERE id = ? AND role = 'SUPER_ADMIN' AND " + notApplied,
+          args: [hashPassword(adminPassword), now, admin.id, marker] },
+        { sql: "DELETE FROM sessions WHERE user_id = ? AND " + notApplied, args: [admin.id, marker] },
+        { sql: "INSERT INTO audit_logs (id,user_id,actor_email,action,target,summary,severity,created_at) SELECT ?,?,'system','ADMIN_PASSWORD_ROTATED',?,'Cloud admin password rotated by operator','SECURITY',? WHERE " + notApplied,
+          args: ["log_" + generateToken(16), admin.id, email, now, marker] },
+        { sql: "INSERT OR IGNORE INTO app_config (key,value_json,updated_at) VALUES (?,'true',?)", args: [marker, now] },
+      ], "write");
+      console.info("AIFlow cloud administrator password rotation applied or already completed.");
+    }
+  }
   const defaults = {
     storage_mode: "cloud-turso-sqlite",
     webhook_max_bytes: 1024 * 1024,
@@ -76,6 +96,7 @@ async function openCloudDatabase() {
     return await initializeCloudDatabase(client, {
       adminEmail: process.env.AIFLOW_ADMIN_EMAIL,
       adminPassword: process.env.AIFLOW_ADMIN_PASSWORD,
+      adminPasswordRotationId: process.env.AIFLOW_ADMIN_PASSWORD_ROTATION_ID,
     });
   } catch (error) {
     client.close();
